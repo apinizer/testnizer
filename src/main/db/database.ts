@@ -2,7 +2,7 @@ import Database from 'better-sqlite3'
 import { app } from 'electron'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
-import { existsSync, renameSync } from 'fs'
+import { existsSync, renameSync, statSync } from 'fs'
 import { repairedSuiteItemUrl } from '../lib/suite-url-repair'
 import { currentBuildIdentity, type BuildIdentity } from '../lib/build-identity'
 import {
@@ -24,6 +24,12 @@ let db: Database.Database | null = null
 export interface InitDatabaseResult {
   /** True when a corrupt DB file was detected, backed up, and recreated. */
   recovered: boolean
+  /**
+   * True when this launch created the database: there was no `testnizer.db`
+   * (or an empty one, which SQLite treats as new), or a corrupt one was
+   * quarantined and recreated. Decides the Welcome screen (issue #327).
+   */
+  created: boolean
   /** Absolute path of the backed-up corrupt DB file (only when recovered). */
   backupPath?: string
   /** What the pre-migration copy did (issue #297), for the log. */
@@ -88,6 +94,15 @@ export function quarantineCorruptDb(dbPath: string): string | null {
   return backupPath
 }
 
+/** A DB file with content: missing and zero-byte files both open as a new database. */
+function hasDbContent(dbPath: string): boolean {
+  try {
+    return statSync(dbPath).size > 0
+  } catch {
+    return false
+  }
+}
+
 /**
  * Open the DB at `dbPath`, run pragmas + migrations + seed. Throws if the file
  * cannot be opened (e.g. corrupt). Extracted so {@link initDatabase} can retry
@@ -137,6 +152,10 @@ export function initDatabase(
   const dbPath = join(userData, 'testnizer.db')
   const build = options.build ?? currentBuildIdentity()
 
+  // Issue #327: did this launch find a database? Read before `openAndMigrate`
+  // creates the file (the read-only backup below never does).
+  const existedBefore = hasDbContent(dbPath)
+
   // Issue #297: copy the DB before this build's migrations touch it. Opens the
   // file read-only and never throws; a corrupt file simply fails here and is
   // then quarantined below exactly as before.
@@ -169,6 +188,7 @@ export function initDatabase(
 
   return {
     recovered,
+    created: recovered || !existedBefore,
     backupPath,
     preMigrationBackup,
     backupFailed:

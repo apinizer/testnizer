@@ -33,6 +33,7 @@ exports[`preload under the renderer sandbox (issue #294) > window.api surface is
   "auth.disablePassword (function)",
   "auth.getSession (function)",
   "auth.hasPassword (function)",
+  "auth.launchState (function)",
   "auth.listUsers (function)",
   "auth.login (function)",
   "auth.logout (function)",

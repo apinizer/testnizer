@@ -130,15 +130,20 @@ test('MST-003 password change and disable', async () => {
     const { app: app3, win: win3 } = await coldStart(dir)
     try {
       await acceptEula(win3).catch(() => {})
-      // Wait until the app has actually rendered a post-login screen (welcome
-      // with the guest button, or the shell). `isVisible()` alone answers
-      // "false" immediately, before anything has rendered.
+      // Straight into the app: no password prompt and no Welcome screen
+      // (issues #240 / #327). Wait until a screen has rendered (`isVisible()`
+      // alone answers "false" before anything has), then judge which one —
+      // the guest button alone used to pass here.
+      const inApp3 = win3
+        .getByTestId('project-home')
+        .or(win3.getByTestId('workbench'))
+        .or(win3.getByTestId('nav-apis'))
+        .first()
       await expect(
-        win3
-          .getByTestId('login-continue-anonymous')
-          .or(win3.getByTestId('project-home'))
-          .or(win3.getByTestId('nav-apis')),
+        win3.getByTestId('login-continue-anonymous').or(inApp3).first(),
       ).toBeVisible({ timeout: 15_000 })
+      await expect(win3.getByTestId('login-continue-anonymous')).toHaveCount(0)
+      await expect(inApp3).toBeVisible()
       await expect(win3.locator('input[type="password"]')).toHaveCount(0)
     } finally {
       await app3.close()
