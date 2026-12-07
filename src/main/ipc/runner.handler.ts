@@ -2369,6 +2369,11 @@ async function runEndpointStep(
         (scriptCtx.scriptError
           ? `Post-response script error: ${scriptCtx.scriptError}`
           : undefined),
+      // The classified form of a transport error, so the results pane words it
+      // in the UI language like the Send response pane (review 342-1).
+      ...(response.error && response.errorInfo
+        ? { errorInfo: response.errorInfo, errorProtocol: response.protocol }
+        : {}),
       responseSize: response.bodySize ?? 0,
       responseBody: persistResponses ? (response.body ?? undefined) : undefined,
       responseHeaders: persistResponses ? (response.headers ?? undefined) : undefined,

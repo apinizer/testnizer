@@ -212,7 +212,12 @@ async function deadPort(): Promise<number> {
   return port
 }
 
-type RunResult = { status: number | null; error?: string; requestBody?: string }
+type RunResult = {
+  status: number | null
+  error?: string
+  errorInfo?: { kind: string; detail?: string; code?: string; message: string }
+  requestBody?: string
+}
 
 async function runOne(url: string, body: unknown = BODY): Promise<RunResult> {
   const res = (await harness.invoke('runner:execute', {
@@ -243,8 +248,60 @@ describe('Run — a binary request that got no response still records the summar
   it('an unreadable file: the read error, and the name without a size', async () => {
     const missing = join(dir, 'missing.bin')
     const r = await runOne(`${base}/upload`, { type: 'binary', binaryPath: missing })
+    // English by design: the report / History text is main's one-liner.
     expect(r.error).toContain(`Cannot read the body file: ${missing}.`)
     expect(r.requestBody).toBe('<file missing.bin>')
     expect(received).toBeNull()
+  })
+
+  /*
+   * Review 342-1 follow-up: the Run row carries the CLASSIFIED error too, so the
+   * results pane writes it in the UI language exactly like the Send response
+   * pane (renderer half: `tests/renderer/binary-body-read-error-i18n-335.test.tsx`).
+   */
+  it('an unreadable file: the row and its run history carry the classified error', async () => {
+    const missing = join(dir, 'missing.bin')
+    const r = await runOne(`${base}/upload`, { type: 'binary', binaryPath: missing })
+    expect(r.errorInfo).toMatchObject({ kind: 'body-file', detail: missing, code: 'ENOENT' })
+    const runRow = testDb.prepare('SELECT results_json FROM runner_history').get() as {
+      results_json: string
+    }
+    const stored = JSON.parse(runRow.results_json) as RunResult[]
+    expect(stored[0].errorInfo).toMatchObject({ kind: 'body-file', detail: missing })
+  })
+
+  it('a transport failure: the row carries the classified connection error', async () => {
+    const r = await runOne(`http://127.0.0.1:${await deadPort()}/upload`)
+    expect(r.errorInfo?.kind).toBe('refused')
+  })
+
+  it('a secret value inside the classified error is masked like the error text', async () => {
+    const SECRET = 'Sekr3tFolderName'
+    const now = Date.now()
+    const wsId = (
+      testDb.prepare('SELECT workspace_id FROM projects WHERE id = ?').get(projectId) as {
+        workspace_id: string
+      }
+    ).workspace_id
+    testDb
+      .prepare(
+        `INSERT INTO environments (id, workspace_id, project_id, name, is_active, created_at, updated_at)
+         VALUES ('env1', ?, ?, 'Dev', 1, ?, ?)`,
+      )
+      .run(wsId, projectId, now, now)
+    testDb
+      .prepare(
+        `INSERT INTO environment_variables (id, environment_id, key, value, enabled, secret, initial_value)
+         VALUES ('v1', 'env1', 'secret', ?, 1, 1, NULL)`,
+      )
+      .run(SECRET)
+    const missing = join(dir, SECRET, 'missing.bin')
+    const r = await runOne(`${base}/upload`, { type: 'binary', binaryPath: missing })
+    expect(r.errorInfo?.kind).toBe('body-file')
+    expect(JSON.stringify(r)).not.toContain(SECRET)
+    const runRow = testDb.prepare('SELECT results_json FROM runner_history').get() as {
+      results_json: string
+    }
+    expect(runRow.results_json).not.toContain(SECRET)
   })
 })
