@@ -10,6 +10,7 @@ import {
   dropSoapWsdlChoice,
   holdSoapWsdlChoice,
   loadSoapWsdlFile,
+  releaseSoapWsdlChoice,
   showSoapWsdlError,
   soapWsdlOrigin,
 } from '../../lib/soap-wsdl-file'
@@ -22,7 +23,8 @@ import type { WsdlSourceIssue, WsdlSourcePick } from '../../../shared/wsdl-sourc
  * chosen root. A file or .zip with several root WSDLs waits for the user's
  * choice — on the tab that picked it (`wsdlFileChoice` in its slice), so a
  * tab switch, which remounts the editor, keeps it; a pick that is never
- * loaded just expires in main. The tab and project the pick started in
+ * loaded just expires in main, and a later pick that loads or is refused
+ * closes it. The tab and project the pick started in
  * (`soapWsdlOrigin`) are read once, before the dialog, and the load — now or
  * after the choice — goes there.
  */
@@ -54,6 +56,7 @@ export function useSoapWsdlFilePick(): {
         holdSoapWsdlChoice(origin, p)
         return
       }
+      releaseSoapWsdlChoice(origin)
       const root = p.roots[0]
       if (root?.error) showSoapWsdlError(owner, wsdlIssueText(root.error))
       else if (root) warnIssues((await loadSoapWsdlFile(origin, p.handle, root.id)).issues)

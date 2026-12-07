@@ -327,6 +327,80 @@ describe('issue #339 — SOAP editor: Load from file', () => {
     expect(useSoapStore.getState()._tabStates.get('tab-copy')?.wsdlFile ?? null).toBeNull()
   })
 
+  it('a new pick replaces a pending root choice: a single-root file loads and the old chooser closes', async () => {
+    mockApi({ pick: { success: true, data: TWO_ROOTS } })
+    render(<SoapWsdlImport />)
+    fireEvent.click(screen.getByTestId('soap-wsdl-file'))
+    await screen.findByTestId('soap-wsdl-root-list')
+
+    // "Load from file" again, this time a file with one root WSDL.
+    api.importExport.pickWsdlSource.mockResolvedValueOnce({
+      success: true,
+      data: { ...PICK, handle: 'h-2', name: 'new.wsdl' },
+    })
+    fireEvent.click(screen.getByTestId('soap-wsdl-file'))
+    await waitFor(() =>
+      expect(api.soap.parseWsdlFile).toHaveBeenCalledWith({
+        projectId: 'proj-1',
+        handle: 'h-2',
+        rootId: 'r1',
+      }),
+    )
+    await waitFor(() => expect(useSoapStore.getState().wsdlFile).toBe(LINK))
+    // The old archive's chooser is gone: its Load can no longer replace the new file.
+    expect(useSoapStore.getState().wsdlFileChoice).toBeNull()
+    expect(screen.queryByTestId('soap-wsdl-root-panel')).toBeNull()
+    expect(api.soap.parseWsdlFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('a new pick that is refused also closes the old chooser', async () => {
+    mockApi({ pick: { success: true, data: TWO_ROOTS } })
+    render(<SoapWsdlImport />)
+    fireEvent.click(screen.getByTestId('soap-wsdl-file'))
+    await screen.findByTestId('soap-wsdl-root-list')
+
+    api.importExport.pickWsdlSource.mockResolvedValueOnce({
+      success: true,
+      data: {
+        ...PICK,
+        handle: 'h-3',
+        name: 'broken.wsdl',
+        roots: [
+          {
+            id: 'rx',
+            path: 'broken.wsdl',
+            services: 0,
+            operations: 0,
+            error: {
+              code: 'WSDL_NOT_XML' as const,
+              params: { name: 'broken.wsdl' },
+              text: '“broken.wsdl” is not an XML file, so it is not a WSDL.',
+            },
+          },
+        ],
+      },
+    })
+    fireEvent.click(screen.getByTestId('soap-wsdl-file'))
+    await waitFor(() => expect(useSoapStore.getState().parseError).toBeTruthy())
+    expect(useSoapStore.getState().wsdlFileChoice).toBeNull()
+    expect(screen.queryByTestId('soap-wsdl-root-panel')).toBeNull()
+    expect(api.soap.parseWsdlFile).not.toHaveBeenCalled()
+  })
+
+  it('a dismissed second dialog keeps the pending choice', async () => {
+    mockApi({ pick: { success: true, data: TWO_ROOTS } })
+    render(<SoapWsdlImport />)
+    fireEvent.click(screen.getByTestId('soap-wsdl-file'))
+    await screen.findByTestId('soap-wsdl-root-list')
+
+    api.importExport.pickWsdlSource.mockResolvedValueOnce({ success: true, data: null })
+    fireEvent.click(screen.getByTestId('soap-wsdl-file'))
+    await waitFor(() => expect(api.importExport.pickWsdlSource).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByTestId('soap-wsdl-file')).toBeEnabled())
+    expect(useSoapStore.getState().wsdlFileChoice?.pick.handle).toBe('h-1')
+    expect(screen.getByTestId('soap-wsdl-root-panel')).toBeInTheDocument()
+  })
+
   it('a WSDL URL load replaces the file link', async () => {
     useSoapStore.setState({ wsdlFile: LINK, wsdlUrl: 'https://svc.example/calc?wsdl' })
     api.soap.parseWsdl.mockResolvedValue({ success: true, data: PARSE })

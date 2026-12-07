@@ -124,6 +124,15 @@ export function holdSoapWsdlChoice(origin: SoapWsdlOrigin, pick: WsdlSourcePick)
   patch(origin.tabId, { wsdlFileChoice: choice })
 }
 
+/**
+ * A new pick that does not ask for a root (one root, or refused) replaces a
+ * root choice still waiting on the tab that made it: left open, the old
+ * chooser's Load would overwrite the file just loaded.
+ */
+export function releaseSoapWsdlChoice(origin: SoapWsdlOrigin): void {
+  patch(origin.tabId, { wsdlFileChoice: null })
+}
+
 /** The root the user picked in the chooser on screen. */
 export function chooseSoapWsdlRoot(rootId: string): void {
   const { wsdlFileChoice: choice } = useSoapStore.getState()
