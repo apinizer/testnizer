@@ -31,7 +31,6 @@ import {
 import { isCredentialArgName } from '../../shared/credential-headers'
 import { useResponseStore } from './response.store'
 import { useTabsStore } from './tabs.store'
-import { useEnvironmentStore } from './environment.store'
 import { useWorkspaceStore } from './workspace.store'
 import { addMaskedEntry, useConsoleStore } from './console.store'
 import {
@@ -45,6 +44,7 @@ import {
   absorbScriptWrites,
   emptyScriptWrites,
   persistScriptWrites,
+  sendResolutionVars,
   sendScriptScopes,
 } from '../lib/script-scopes'
 import { resolveInheritance } from '../lib/auth-inheritance'
@@ -711,7 +711,6 @@ export const useRequestStore = create<RequestStore>((set, get) => ({
     const pathVariables = reqCfg.pathVariables ?? []
     const responseStore = useResponseStore.getState()
     const tabsStore = useTabsStore.getState()
-    const envStore = useEnvironmentStore.getState()
     const wsStore = useWorkspaceStore.getState()
     const activeTabId = tabsStore.activeTabId
 
@@ -763,19 +762,11 @@ export const useRequestStore = create<RequestStore>((set, get) => ({
     const scriptRequestName = activeTab?.name ?? ''
     const scriptLocation = [...(inheritance.folderNames ?? []), scriptRequestName]
     // Per-scope writes of the earlier scripts in this send's cascade: each pm
-    // scope stays separate (issue #281); `scriptOverrides` below is the merged
-    // view `{{var}}` resolution reads.
+    // scope stays separate (issue #281), and `{{var}}` resolution reads them
+    // layered, never as one overlay (`sendResolutionVars`, issue #334).
     const scriptWrites = emptyScriptWrites()
 
     const preScriptLogs: ConsoleLog[] = []
-
-    // Per-send variable overlay. Pre-request script can call
-    // pm.environment.set / pm.variables.set — we fold those into this object
-    // so that variable resolution below sees them on this request. Note that
-    // these overrides are in-memory only; persisting to the environment store
-    // would require the same plumbing the post-response script lacks today,
-    // and introducing that is outside the scope of this change.
-    const scriptOverrides: Record<string, string> = {}
 
     // Header overrides produced by pm.request.headers.{add,upsert,remove}.
     // Folded into the resolved headers below so script-driven auth/correlation
@@ -785,8 +776,8 @@ export const useRequestStore = create<RequestStore>((set, get) => ({
     let preScriptError: string | undefined
 
     // Run pre-request scripts (cascade: project → folder(s) → request) before
-    // variables are resolved so they can mutate them. They share `scriptOverrides`
-    // so a project/folder script's env writes are visible to inner scripts.
+    // variables are resolved so they can mutate them. They share `scriptWrites`
+    // so a project/folder script's writes are visible to inner scripts.
     for (const script of preScripts) {
       if (!script || !script.trim()) continue
       // Rebuild the scope maps each iteration so later scripts see earlier writes.
@@ -823,19 +814,12 @@ export const useRequestStore = create<RequestStore>((set, get) => ({
         const level = log.level === 'error' ? 'error' : log.level === 'warn' ? 'warn' : 'log'
         preScriptLogs.push({ level, message: log.message, timestamp: log.timestamp })
       }
-      // Precedence mirrors pm.variables.get: local > env > global. Local
-      // (`pm.variables.set`) writes resolve in THIS send only — they are not
-      // handed to applyScriptUpdates below, so nothing is persisted.
-      Object.assign(
-        scriptOverrides,
-        scriptResult.globalUpdates,
-        scriptResult.envUpdates,
-        scriptResult.varUpdates,
-      )
+      // Local (`pm.variables.set`) writes resolve in THIS send only — they are
+      // not handed to applyScriptUpdates below, so nothing is persisted.
       // Persist pre-request env/global writes back to the store (and DB) so they
       // survive to the NEXT send — Postman/Insomnia keep pre-request
-      // pm.environment.set values, but here they previously lived only in the
-      // transient scriptOverrides map for this one send. That made a derived
+      // pm.environment.set values, but here they previously lived only in a
+      // transient overlay for this one send. That made a derived
       // variable set in one request's pre-script invisible to a later request
       // sent separately (issue #29). Symmetric with the post-response branch.
       // A pm.vault write is stored as a secret BEFORE the request goes out
@@ -922,8 +906,10 @@ export const useRequestStore = create<RequestStore>((set, get) => ({
     }
 
     // Resolve {{variable}} placeholders (after pre-request script has had
-    // a chance to mutate env/globals).
-    const activeVars = { ...envStore.getActiveVariables(), ...scriptOverrides }
+    // a chance to mutate env/globals). Each scope with its own writes, merged
+    // local > environment > project variables — Run's rule (issue #334): a
+    // `pm.globals.set('x')` no longer beats an environment `x`.
+    const activeVars = sendResolutionVars(scriptWrites)
     // `:name` path segments first (issue #276) — the same helper Run uses;
     // a value's own `{{var}}` is resolved with the rest of the URL.
     const resolvedUrl = resolveVariables(applyPathVariables(url, pathVariables), activeVars)
@@ -1106,13 +1092,6 @@ export const useRequestStore = create<RequestStore>((set, get) => ({
           absorbScriptWrites(scriptWrites, scriptResult)
           allTestResults.push(...scriptResult.results)
           allConsoleLogs.push(...scriptResult.consoleLogs)
-          // Fold writes into the overlay so a later cascade script sees them.
-          Object.assign(
-            scriptOverrides,
-            scriptResult.globalUpdates,
-            scriptResult.envUpdates,
-            scriptResult.varUpdates,
-          )
 
           // Persist `pm.environment.set(...)` / `pm.globals.set(...)` writes
           // back to the env store. Without this, scripts that capture a token

@@ -156,9 +156,21 @@ describe('HTTP row with the {{var}} template (issue #195)', () => {
 
   it('re-sending the reopened row sends the REAL credential (resolved from the template)', async () => {
     openRow(HTTP_TEMPLATE_ROW)
+    // A real row: Send resolves `{{var}}` per scope from the store's rows (issue #334).
     useEnvironmentStore.setState({
-      getActiveVariables: () => ({ secret: SECRET }),
-      globalVariables: [],
+      environments: [],
+      activeEnvironmentId: null,
+      globalVariables: [
+        {
+          id: 'g1',
+          workspace_id: 'ws1',
+          key: 'secret',
+          value: SECRET,
+          initialValue: SECRET,
+          enabled: true,
+          secret: false,
+        },
+      ],
     } as never)
     await useRequestStore.getState().sendRequest()
     expect(send).toHaveBeenCalledTimes(1)

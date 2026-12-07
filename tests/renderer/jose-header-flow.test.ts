@@ -4,7 +4,7 @@
  *
  * The sequence mirrors request.store.ts exactly:
  *   runScript(preScript, createPmApi(..., { eventName: 'prerequest' }))
- *     → scriptOverrides = { ...envUpdates }
+ *     → activeVars = sendResolutionVars(writes)  (env writes over the env scope)
  *     → resolveKeyValuePairs(headers, activeVars)
  *
  * It asserts the SAME literal from tests/fixtures/jose-header-flow.ts that the

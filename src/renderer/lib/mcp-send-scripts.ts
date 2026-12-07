@@ -31,13 +31,13 @@ import { useRequestStore } from '../stores/request.store'
 import { reloadWithheldBeforeSend } from './withheld-before-send'
 import { useTabsStore } from '../stores/tabs.store'
 import { useWorkspaceStore } from '../stores/workspace.store'
-import { useEnvironmentStore } from '../stores/environment.store'
 import { useConsoleStore } from '../stores/console.store'
 import { mcpDisplayTarget } from '../../shared/mcp-call'
 import {
   absorbScriptWrites,
   emptyScriptWrites,
   persistScriptWrites,
+  sendResolutionVars,
   sendScriptScopes,
   type SendScriptWrites,
 } from './script-scopes'
@@ -61,9 +61,10 @@ export interface McpScriptContext {
   preScripts: string[]
   postScripts: string[]
   assertions: TestAssertion[]
-  /** This send's script writes (local > env > global, like `pm.variables.get`). */
-  overrides: Record<string, string>
-  /** The same writes kept per scope, for the next script's pm scopes (issue #281). */
+  /**
+   * This send's script writes, per scope: the next script's pm scopes (issue
+   * #281) and the layered `{{var}}` view (`mcpSendVars`, issue #334).
+   */
   writes?: SendScriptWrites
   /** `pm.info.requestId` and the folder names for `pm.execution.location`. */
   requestId?: string
@@ -108,7 +109,6 @@ export function beginMcpScripts(
       .filter((h) => h.enabled !== false && h.key.trim())
       .map((h) => ({ key: h.key, value: h.value })),
     assertions,
-    overrides: {},
     writes: emptyScriptWrites(),
     requestId: tab?.endpointId ?? tab?.savedRequestId,
     logs: [],
@@ -129,9 +129,12 @@ export function beginMcpScripts(
   }))
 }
 
-/** The variables a `{{var}}` in this send resolves against (env + script writes). */
+/**
+ * The variables a `{{var}}` in this send resolves against: each scope with
+ * this send's writes, merged like HTTP Send and Run (issue #334).
+ */
 export function mcpSendVars(ctx: McpScriptContext): Record<string, string> {
-  return { ...useEnvironmentStore.getState().getActiveVariables(), ...ctx.overrides }
+  return sendResolutionVars((ctx.writes ??= emptyScriptWrites()))
 }
 
 /** Fold a script's writes into the send and persist env / global / vault ones (HTTP's rule). */
@@ -140,7 +143,6 @@ async function absorb(ctx: McpScriptContext, r: ScriptRunResult): Promise<void> 
     const level = log.level === 'error' ? 'error' : log.level === 'warn' ? 'warn' : 'log'
     ctx.logs.push({ level, message: log.message, timestamp: log.timestamp })
   }
-  Object.assign(ctx.overrides, r.globalUpdates, r.envUpdates, r.varUpdates)
   absorbScriptWrites((ctx.writes ??= emptyScriptWrites()), r)
   await persistScriptWrites(r)
 }

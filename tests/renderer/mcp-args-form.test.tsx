@@ -200,7 +200,22 @@ beforeEach(() => {
   localStorage.clear()
   setLocale('en')
   mcp = installApi()
-  useEnvironmentStore.setState({ getActiveVariables: () => ({ n: '4' }) } as never)
+  // A real row: Send resolves `{{var}}` per scope from the store's rows (issue #334).
+  useEnvironmentStore.setState({
+    environments: [],
+    activeEnvironmentId: null,
+    globalVariables: [
+      {
+        id: 'g1',
+        workspace_id: 'ws1',
+        key: 'n',
+        value: '4',
+        initialValue: '4',
+        enabled: true,
+        secret: false,
+      },
+    ],
+  } as never)
   useTabsStore.setState({ tabs: [], activeTabId: null })
   useMcpStore.setState({ _tabStates: new Map(), _currentTabId: null })
 })

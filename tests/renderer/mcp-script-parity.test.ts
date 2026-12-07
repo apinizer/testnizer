@@ -41,7 +41,6 @@ function ctxFor(script: string, assertions: TestAssertion[]): McpScriptContext {
     preScripts: [],
     postScripts: script.trim() ? [script] : [],
     assertions,
-    overrides: {},
     logs: [],
   }
 }

@@ -31,6 +31,7 @@ import {
 import { isRunnableInProject } from '../lib/ownership'
 import { resolveVariables } from '../lib/variable-resolver'
 import { loadEnvVarScopes } from '../lib/env-vars'
+import { mergeVariableLayers } from '../../shared/variable-layers'
 import { evaluateJsonPath } from '../lib/json-path'
 import {
   loadAppDefaultTimeout,
@@ -1255,9 +1256,12 @@ async function interruptibleDelay(ms: number, runState: RunState): Promise<void>
 // Variable loading lives in `lib/env-vars.ts` so the mock server can share
 // the exact same scope-merge logic as the runner.
 
-/** The merged `{{var}}` view: global < environment < run-local (issue #281). */
+/**
+ * The merged `{{var}}` view: global < environment < run-local (issue #281) —
+ * the rule Send resolves with too (`src/shared/variable-layers.ts`, issue #334).
+ */
 function mergedRunVars(scopes: RunVarScopes): Record<string, string> {
-  return { ...scopes.globals, ...scopes.environment, ...scopes.locals }
+  return mergeVariableLayers(scopes)
 }
 
 /**
