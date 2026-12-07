@@ -1173,6 +1173,15 @@ const translations: Record<Locale, Record<string, string>> = {
     'import.result.showDetails': 'Show details',
     'import.result.hideDetails': 'Hide details',
     'import.result.done': 'Done',
+    // Coded import report lines (src/shared/import-warnings.ts): EN = main's text.
+    'importWarning.insomniaTemplatesKept':
+      '"{name}": kept as written, Testnizer cannot evaluate these Insomnia templates: {templates}. Replace them with a value or a pre-request script.',
+    'importWarning.insomniaEnvTemplatesKept':
+      'Insomnia environment "{name}": kept as written, Testnizer cannot evaluate these Insomnia templates: {templates}. Replace them with a value or a pre-request script.',
+    'importWarning.insomniaBaseEnvTemplatesKept':
+      'Insomnia base environment "{name}": kept as written, Testnizer cannot evaluate these Insomnia templates: {templates}. Replace them with a value or a pre-request script.',
+    'importWarning.openApiCookieApiKey':
+      'Security scheme "{scheme}": the API key "{name}" goes in a cookie, which API Key auth cannot send. Requests that use it were imported without auth; add the cookie as a Cookie header.',
     'import.envNote.title': 'Postman {kind} file',
     'import.envNote.body': 'It is imported as a project environment — no folder is created.',
     'import.envNote.bodyGlobals':
@@ -6209,6 +6218,14 @@ const translations: Record<Locale, Record<string, string>> = {
     'import.result.showDetails': 'Ayrıntıları göster',
     'import.result.hideDetails': 'Ayrıntıları gizle',
     'import.result.done': 'Tamam',
+    'importWarning.insomniaTemplatesKept':
+      '"{name}": Testnizer bu Insomnia şablonlarını işleyemediği için olduğu gibi bırakıldı: {templates}. Bunların yerine bir değer yazın ya da bir ön istek betiği kullanın.',
+    'importWarning.insomniaEnvTemplatesKept':
+      'Insomnia ortamı "{name}": Testnizer bu Insomnia şablonlarını işleyemediği için olduğu gibi bırakıldı: {templates}. Bunların yerine bir değer yazın ya da bir ön istek betiği kullanın.',
+    'importWarning.insomniaBaseEnvTemplatesKept':
+      'Insomnia temel ortamı "{name}": Testnizer bu Insomnia şablonlarını işleyemediği için olduğu gibi bırakıldı: {templates}. Bunların yerine bir değer yazın ya da bir ön istek betiği kullanın.',
+    'importWarning.openApiCookieApiKey':
+      'Güvenlik şeması "{scheme}": "{name}" API anahtarı bir çerezle gönderiliyor, API Anahtarı yetkilendirmesi ise çerez gönderemiyor. Bu şemayı kullanan istekler yetkilendirme olmadan içe aktarıldı; çerezi bir Cookie başlığı olarak ekleyin.',
     'import.envNote.title': 'Postman {kind} dosyası',
     'import.envNote.body': 'Proje ortamı olarak içe aktarılır — klasör oluşturulmaz.',
     'import.envNote.bodyGlobals':

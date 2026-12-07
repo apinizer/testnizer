@@ -35,7 +35,7 @@ import {
   type SourcedVariable,
   type VariableRow,
 } from './postman/environment'
-import { convertInsomniaText, insomniaTemplateNote } from './insomnia-templates'
+import { convertInsomniaText, noteInsomniaTemplates } from './insomnia-templates'
 
 /**
  * An Insomnia environment's `data` → rows. Accepts the object map (current
@@ -80,7 +80,7 @@ export function writeInsomniaBaseEnvironment(
   const where = `Insomnia base environment "${name}"`
   const kept = new Set<string>()
   const vars: SourcedVariable[] = insomniaEnvRows(data, kept).map((row) => ({ row, where }))
-  warnings.push(...insomniaTemplateNote(where, kept))
+  noteInsomniaTemplates(warnings, 'baseEnvironment', name, kept)
   if (vars.length === 0) return 0
   const { added } = writeProjectVariables(projectId, workspaceId, vars, where, warnings)
   warnings.push(
@@ -108,7 +108,7 @@ export function writeInsomniaSubEnvironment(
 ): { id: string; name: string } {
   const kept = new Set<string>()
   const rows = insomniaEnvRows(data, kept)
-  warnings.push(...insomniaTemplateNote(`Insomnia environment "${name}"`, kept))
+  noteInsomniaTemplates(warnings, 'environment', name, kept)
   const res = upsertProjectEnvironment(db, projectId, workspaceId, name, rows, now)
   if (rows.length === 0) {
     warnings.push(`Insomnia environment "${name}" had no variables.`)

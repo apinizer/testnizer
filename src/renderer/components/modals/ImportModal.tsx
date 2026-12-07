@@ -33,6 +33,7 @@ import {
   type PostmanArtifactKind,
 } from '../../../shared/postman-detect'
 import type { WsdlParseResult, TreeNode } from '../../types'
+import type { ImportWarning } from '../../../shared/import-warnings'
 
 interface ImportFormat {
   id: string
@@ -601,6 +602,7 @@ export default function ImportModal() {
               success?: boolean
               error?: string
               warnings?: string[]
+              importWarnings?: ImportWarning[]
               endpointCount?: number
               folderCount?: number
               exampleCount?: number
@@ -771,6 +773,7 @@ export default function ImportModal() {
             exampleCount: importResult?.data?.exampleCount,
             environmentName: importResult?.data?.environmentName,
             warnings,
+            importWarnings: importResult?.data?.importWarnings,
           })
         } else {
           handleClose()

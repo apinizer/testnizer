@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
+import { importWarningLines } from '../../lib/import-warning-text'
+import type { ImportWarning } from '../../../shared/import-warnings'
 
 /** What an importer reported back — the classic `ImportResult` fields the panel shows. */
 export interface ImportReport {
@@ -9,6 +11,8 @@ export interface ImportReport {
   exampleCount?: number
   environmentName?: string
   warnings: string[]
+  /** Coded entries for some `warnings` lines, worded in the UI language. */
+  importWarnings?: readonly ImportWarning[]
 }
 
 /**
@@ -79,7 +83,7 @@ export default function ImportResultPanel({
               data-testid="import-warnings-list"
               className="max-h-[240px] list-disc space-y-1 overflow-y-auto border-t border-[var(--border)] py-2 pl-8 pr-3 text-[var(--sub)]"
             >
-              {report.warnings.map((w, i) => (
+              {importWarningLines(report.warnings, report.importWarnings, t).map((w, i) => (
                 <li key={i} data-testid="import-warning" className="break-words">
                   {w}
                 </li>

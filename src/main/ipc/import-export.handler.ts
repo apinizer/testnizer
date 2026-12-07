@@ -113,8 +113,10 @@ import {
 import {
   convertInsomniaStrings,
   convertInsomniaText,
-  insomniaTemplateNote,
+  noteInsomniaTemplates,
 } from '../import/insomnia-templates'
+import { importWarningsOf, pushImportWarning } from '../import/import-warnings'
+import type { ImportWarning } from '../../shared/import-warnings'
 import {
   assertionsToXApinizer,
   bodyTypeToApinizerRowType,
@@ -146,6 +148,8 @@ interface ImportResult {
   environmentName?: string
   suggestedEnvVars?: Record<string, string>
   warnings?: string[]
+  /** The `warnings` lines the renderer words in the UI language (`src/shared/import-warnings.ts`). */
+  importWarnings?: ImportWarning[]
   error?: string
 }
 
@@ -873,7 +877,8 @@ export function registerImportExportHandlers(): void {
  * any one works; user can switch later in the UI).
  *
  * A scheme the API Key auth cannot send (a key in a cookie) imports as no auth
- * and is put in `notCarried` — one report line per scheme, keyed by its name.
+ * and is put in `notCarried` (scheme name → cookie name) — one report line per
+ * scheme.
  */
 function mapOpenApiSecurityToAuth(
   securityRef: Array<Record<string, string[]>> | undefined,
@@ -904,12 +909,7 @@ function mapOpenApiSecurityToAuth(
   }
   if (scheme.type === 'apiKey') {
     if (scheme.in === 'cookie') {
-      notCarried.set(
-        schemeName,
-        `Security scheme "${schemeName}": the API key "${textOf(scheme.name)}" goes in a cookie, ` +
-          'which API Key auth cannot send. Requests that use it were imported without auth; ' +
-          'add the cookie as a Cookie header.',
-      )
+      notCarried.set(schemeName, textOf(scheme.name))
       return { type: 'none' }
     }
     // The app's type is 'api-key' (`AuthType`); 1.6.0 wrote 'apiKey' here,
@@ -1019,7 +1019,8 @@ async function importOpenApi(
   sourceUrl?: string,
 ): Promise<ImportResult> {
   const warnings: string[] = []
-  // Security schemes the app's auth cannot carry, one line each (issue #336).
+  // Security schemes the app's auth cannot carry (scheme → cookie name), one
+  // report line each (issue #336).
   const authNotCarried = new Map<string, string>()
   let parsed: unknown
   try {
@@ -1370,7 +1371,9 @@ async function importOpenApi(
     }
   })()
 
-  warnings.push(...authNotCarried.values())
+  for (const [scheme, name] of authNotCarried) {
+    pushImportWarning(warnings, 'openApiCookieApiKey', { scheme, name })
+  }
   if (endpointCount === 0) {
     warnings.push('No endpoints found in the document')
   }
@@ -1387,6 +1390,7 @@ async function importOpenApi(
     folderCount,
     suggestedEnvVars,
     warnings: warnings.length > 0 ? warnings : undefined,
+    importWarnings: importWarningsOf(warnings),
   }
 }
 
@@ -3699,7 +3703,7 @@ function importInsomniaV5Environment(
     insertVar.run(randomUUID(), envId, k, stringValue, null, 1, 0, stringValue)
     varCount++
   }
-  warnings.push(...insomniaTemplateNote(`Insomnia environment "${envName}"`, kept))
+  noteInsomniaTemplates(warnings, 'environment', envName, kept)
   if (varCount === 0) {
     warnings.push('Insomnia v5 environment had no variables — created an empty environment.')
   }
@@ -3710,6 +3714,7 @@ function importInsomniaV5Environment(
     endpointCount: 0,
     folderCount: 0,
     warnings: warnings.length > 0 ? warnings : undefined,
+    importWarnings: importWarningsOf(warnings),
   }
 }
 
@@ -3802,7 +3807,7 @@ function importInsomniaV4(
         mapInsomniaAuthToUi(resource.authentication),
         kept,
       )
-      warnings.push(...insomniaTemplateNote(`"${folderName}"`, kept))
+      noteInsomniaTemplates(warnings, 'request', folderName, kept)
       const folderPre = scriptText(resource.preRequestScript) ?? null
       const folderPost = scriptText(resource.afterResponseScript) ?? null
       db.prepare(
@@ -3855,7 +3860,7 @@ function importInsomniaV4(
     const auth = t(
       mapInsomniaAuthToUi(isRecord(resource.authentication) ? resource.authentication : undefined),
     )
-    warnings.push(...insomniaTemplateNote(`"${label}"`, kept))
+    noteInsomniaTemplates(warnings, 'request', label, kept)
 
     const preScript = scriptText(resource.preRequestScript)
     const postScript = scriptText(resource.afterResponseScript)
@@ -3946,6 +3951,7 @@ function importInsomniaV4(
     environmentName: lastEnv?.name,
     suggestedEnvVars: Object.keys(suggestedEnvVars).length > 0 ? suggestedEnvVars : undefined,
     warnings: warnings.length > 0 ? warnings : undefined,
+    importWarnings: importWarningsOf(warnings),
   }
 }
 
@@ -3984,7 +3990,7 @@ function importInsomniaV5(
         // `{{ _.x }}` → `{{x}}` (issue #337).
         const kept = new Set<string>()
         const folderAuthUi = convertInsomniaStrings(mapInsomniaAuthToUi(item.authentication), kept)
-        warnings.push(...insomniaTemplateNote(`"${folderName}"`, kept))
+        noteInsomniaTemplates(warnings, 'request', folderName, kept)
         const folderPre = scriptText(item.scripts?.preRequest) ?? null
         const folderPost = scriptText(item.scripts?.afterResponse) ?? null
         db.prepare(
@@ -4029,7 +4035,7 @@ function importInsomniaV5(
       // was populated. An explicit `{type:'none'}` still maps to null (override).
       const effectiveAuth = item.authentication !== undefined ? item.authentication : inheritedAuth
       const auth = t(mapInsomniaAuthToUi(effectiveAuth))
-      warnings.push(...insomniaTemplateNote(`"${label}"`, kept))
+      noteInsomniaTemplates(warnings, 'request', label, kept)
 
       const requestSchema: Record<string, unknown> = {
         url: insomniaUrlWithParams(url, params),
@@ -4129,6 +4135,7 @@ function importInsomniaV5(
     environmentName: lastEnv?.name,
     suggestedEnvVars: Object.keys(suggestedEnvVars).length > 0 ? suggestedEnvVars : undefined,
     warnings: warnings.length > 0 ? warnings : undefined,
+    importWarnings: importWarningsOf(warnings),
   }
 }
 

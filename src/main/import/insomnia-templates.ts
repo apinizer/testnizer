@@ -20,6 +20,8 @@
  * script runtime already provides.
  */
 
+import { pushImportWarning } from './import-warnings'
+
 /** `{% tag … %}` (tag name in group 1) or `{{ expression }}` (expression in group 2). */
 const TEMPLATE = /\{%-?\s*([\w-]*)[\s\S]*?%\}|\{\{([\s\S]*?)\}\}/g
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/
@@ -75,11 +77,26 @@ export function convertInsomniaStrings<T>(value: T, kept: Set<string>): T {
   return value
 }
 
-/** The report line for what `where` kept as written; none when nothing was. */
-export function insomniaTemplateNote(where: string, kept: Set<string>): string[] {
-  if (kept.size === 0) return []
-  return [
-    `${where}: kept as written, Testnizer cannot evaluate these Insomnia templates: ` +
-      `${[...kept].join(', ')}. Replace them with a value or a pre-request script.`,
-  ]
+/** Where the kept templates sit: a request or folder, a sub-environment, the base environment. */
+export type InsomniaTemplateSource = 'request' | 'environment' | 'baseEnvironment'
+
+const NOTE_CODE = {
+  request: 'insomniaTemplatesKept',
+  environment: 'insomniaEnvTemplatesKept',
+  baseEnvironment: 'insomniaBaseEnvTemplatesKept',
+} as const
+
+/**
+ * The report line for what `name` kept as written, pushed onto `warnings` as
+ * a coded entry (worded in the UI language by the Import result panel); none
+ * when nothing was kept.
+ */
+export function noteInsomniaTemplates(
+  warnings: string[],
+  source: InsomniaTemplateSource,
+  name: string,
+  kept: Set<string>,
+): void {
+  if (kept.size === 0) return
+  pushImportWarning(warnings, NOTE_CODE[source], { name, templates: [...kept].join(', ') })
 }
