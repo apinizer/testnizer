@@ -4,6 +4,7 @@ import { useEnvironmentStore } from '../../stores/environment.store'
 import { useUIStore } from '../../stores/ui.store'
 import { useTranslation } from '../../lib/i18n'
 import { DYNAMIC_VARIABLES, isKnownDynamicVariable } from '../../../shared/dynamic-variables'
+import { varTokenAt } from '../../lib/var-token-hit'
 
 /** Built-in dynamic variables — the shared table Send, Run and Mock resolve (issue #281). */
 const BUILTIN_DYNAMIC_VARS: readonly { name: string; description: string }[] = DYNAMIC_VARIABLES
@@ -116,6 +117,10 @@ export default function VariableAutocompleteInput({
     hoverCloseTimer.current = window.setTimeout(() => setHoverInfo(null), 120)
   }, [cancelHoverClose])
   useEffect(() => () => cancelHoverClose(), [cancelHoverClose])
+  // The token the pointer is over (its segment index), so a move within the
+  // same token, or over plain text, does not re-open the card or push its
+  // close back on every mousemove.
+  const hoverTokenRef = useRef<number | null>(null)
 
   const lookupVariable = useCallback(
     (
@@ -366,9 +371,8 @@ export default function VariableAutocompleteInput({
     position: 'absolute',
     inset: 0,
     pointerEvents: 'none',
-    // Stack above the input (zIndex:1) so individual var spans with
-    // pointerEvents:auto can intercept hover. Without this, the input
-    // sibling paints on top and the tooltip never opens.
+    // Painted above the input (zIndex:1), whose own text is transparent.
+    // Pass-through end to end: clicks on a `{{var}}` token reach the input.
     zIndex: 2,
     overflow: 'hidden',
     whiteSpace: 'pre',
@@ -389,6 +393,33 @@ export default function VariableAutocompleteInput({
     // Transparent border so overlay box matches input's content box
     border: '1px solid transparent',
     boxSizing: inputStyle.boxSizing || 'border-box',
+  }
+
+  // The hover card of the `{{var}}` token under the pointer (the overlay
+  // takes no pointer events, so the input does the hit test).
+  function onHoverMove(e: React.MouseEvent<HTMLInputElement>): void {
+    const hit = masked ? null : varTokenAt(overlayRef.current, e.clientX, e.clientY)
+    const index = hit?.index ?? null
+    if (index === hoverTokenRef.current) return
+    hoverTokenRef.current = index
+    if (!hit) {
+      scheduleHoverClose()
+      return
+    }
+    cancelHoverClose()
+    const info = lookupVariable(hit.name)
+    setHoverInfo({
+      name: hit.name,
+      value: info.value,
+      category: info.category,
+      envName: info.envName,
+      rect: hit.rect,
+    })
+  }
+  function onHoverLeave(): void {
+    if (hoverTokenRef.current === null) return
+    hoverTokenRef.current = null
+    scheduleHoverClose()
   }
 
   // Hide the real text in the input so only the overlay shows colored text,
@@ -422,6 +453,8 @@ export default function VariableAutocompleteInput({
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           onPaste={onPaste}
+          onMouseMove={onHoverMove}
+          onMouseLeave={onHoverLeave}
           placeholder={placeholder}
           spellCheck={spellCheck}
           autoComplete={autoComplete}
@@ -463,6 +496,8 @@ export default function VariableAutocompleteInput({
               return (
                 <span
                   key={i}
+                  data-var-token={varName}
+                  data-var-index={i}
                   style={{
                     color: unresolved
                       ? 'var(--delete-color, #cc2200)'
@@ -470,24 +505,12 @@ export default function VariableAutocompleteInput({
                     // Do NOT change font-weight here — a wider glyph would
                     // shift every following character out of sync with the
                     // input caret. Color alone marks the variable.
-                    // Re-enable pointer events on the overlay token so the
-                    // tooltip can fire even though the wrapper is pointer-none.
-                    pointerEvents: 'auto',
-                    cursor: 'help',
+                    // No pointer events here: a click on the token belongs to
+                    // the input (caret, selection). The input finds the token
+                    // under the pointer itself (`onHoverMove`).
                     textDecoration: unresolved ? 'underline dotted' : undefined,
                     textUnderlineOffset: 2,
                   }}
-                  onMouseEnter={(e) => {
-                    cancelHoverClose()
-                    setHoverInfo({
-                      name: varName,
-                      value: info.value,
-                      category: info.category,
-                      envName: info.envName,
-                      rect: (e.currentTarget as HTMLElement).getBoundingClientRect(),
-                    })
-                  }}
-                  onMouseLeave={scheduleHoverClose}
                 >
                   {seg.text}
                 </span>
@@ -601,6 +624,7 @@ export default function VariableAutocompleteInput({
         !isOpen &&
         createPortal(
           <div
+            data-testid="var-hover-card"
             onMouseEnter={cancelHoverClose}
             onMouseLeave={scheduleHoverClose}
             style={{
@@ -708,6 +732,7 @@ export default function VariableAutocompleteInput({
             >
               <button
                 type="button"
+                data-testid="var-hover-edit"
                 onMouseDown={(e) => {
                   // mousedown rather than click so the input doesn't lose focus
                   // and re-trigger blur side-effects before the modal opens.
