@@ -170,8 +170,8 @@ describe('curl-shim — buildCurlArgs', () => {
   // too) and curl drops it next to a user Cookie header. The jar goes in as a
   // cookie FILE, which turns curl's cookie engine on.
   it('passes the jar as a cookie file via -b (cookie engine), never a cookie string', () => {
-    const args = buildCurlArgs({ ...base, cookieFile: '/tmp/x/cookies.txt' })
-    expect(args[args.indexOf('-b') + 1]).toBe('/tmp/x/cookies.txt')
+    const args = buildCurlArgs({ ...base, cookieFile: 'cookies.txt' })
+    expect(args[args.indexOf('-b') + 1]).toBe('cookies.txt')
   })
 
   it('turns the cookie engine on even without a jar file (-b "")', () => {
@@ -179,9 +179,17 @@ describe('curl-shim — buildCurlArgs', () => {
     expect(args[args.indexOf('-b') + 1]).toBe('')
   })
 
-  it('never hands curl a path containing "=" (curl would send it as a cookie)', () => {
-    const args = buildCurlArgs({ ...base, cookieFile: '/tmp/a=b/cookies.txt' })
-    expect(args[args.indexOf('-b') + 1]).toBe('')
+  // Review 345-3: the old guard turned a temp path with "=" into `-b ""` —
+  // the jar was silently off. The sidecar now passes a NAME relative to
+  // curl's working directory (the request's temp dir), so the temp path never
+  // reaches `-b`; a name curl would not read as a file is a loud error, never
+  // a silently empty jar. End-to-end: `http-engine-redirect-cookies-333.test.ts`
+  // "a temp dir with "=" in its path still hands curl the jar".
+  it('refuses a cookie-file argument curl would not read as a file ("=" or "-")', () => {
+    expect(() => buildCurlArgs({ ...base, cookieFile: '/tmp/a=b/cookies.txt' })).toThrow(
+      /must not contain "="/,
+    )
+    expect(() => buildCurlArgs({ ...base, cookieFile: '-' })).toThrow(/must not contain "="/)
   })
 
   it('uses --data-binary @- for raw body mode', () => {

@@ -18,6 +18,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { createServer, request as httpRequest, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { randomUUID } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { executeHttpRequest, storeResponseCookies } from '../../src/main/protocols/http.engine'
 import { isCurlAvailable } from '../../src/main/protocols/curl-shim'
 
@@ -259,4 +262,37 @@ describe.skipIf(!curlOk)('issue #333 — curl sidecar details', () => {
     expect(lastSeen().host).toBe('localhost')
     expect(lastSeen().cookie ?? '').not.toContain('onlyA')
   })
+
+  /**
+   * Review 345-3: curl reads a `-b` argument WITH an "=" as a literal cookie
+   * string, so the sidecar used to drop the jar file whenever the system temp
+   * dir's path held one (`/tmp/team=a`) — the session cookie silently stopped
+   * going out. The file is now named relative to curl's working directory
+   * (the request's temp dir), so the temp path never reaches `-b`.
+   */
+  it.skipIf(process.platform === 'win32')(
+    'a temp dir with "=" in its path still hands curl the jar',
+    async () => {
+      const project = `p333-${randomUUID()}`
+      await storeResponseCookies(at('/'), { 'set-cookie': ['session=eqdir1; Path=/'] }, project)
+      const root = mkdtempSync(join(tmpdir(), 'testnizer-333-'))
+      const eqTmp = join(root, 'team=a')
+      mkdirSync(eqTmp)
+      const saved = process.env.TMPDIR
+      process.env.TMPDIR = eqTmp
+      try {
+        expect(tmpdir()).toBe(eqTmp)
+        seen.length = 0
+        const res = await get(at('/check'), project, CURL)
+        expect(res.error).toBeUndefined()
+        expect(lastSeen().cookie).toBe('session=eqdir1')
+        // The request's temp dir (cookie file included) is still cleaned up.
+        expect(readdirSync(eqTmp)).toEqual([])
+      } finally {
+        if (saved === undefined) delete process.env.TMPDIR
+        else process.env.TMPDIR = saved
+        rmSync(root, { recursive: true, force: true })
+      }
+    },
+  )
 })

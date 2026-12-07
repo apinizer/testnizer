@@ -241,7 +241,13 @@ export function buildCurlArgs(input: {
   url: string
   method: string
   headers: Record<string, string>
-  /** Netscape cookie file holding the project jar; absent = engine on, no cookies. */
+  /**
+   * Netscape cookie file holding the project jar, NAMED RELATIVE TO CURL'S
+   * WORKING DIRECTORY (`executeViaCurl` runs curl in the request's temp dir);
+   * absent = engine on, no cookies. Never an absolute path: curl reads a `-b`
+   * argument containing "=" as a literal cookie string, so a temp dir like
+   * `/tmp/team=a` would turn the jar into a bogus cookie (review 345-3).
+   */
   cookieFile?: string
   bodyMode: 'none' | 'stdin' | 'formdata' | 'urlencoded'
   formdataFields?: Array<
@@ -385,8 +391,12 @@ export function buildCurlArgs(input: {
   // matches domain/path/secure per hop and sends a hop's Set-Cookie on the
   // next hop. A user Cookie header (-H) stays a separate line, which curl
   // stops sending when the redirect leaves the host.
-  const cookieFile = input.cookieFile && !input.cookieFile.includes('=') ? input.cookieFile : ''
-  args.push('-b', cookieFile)
+  // A name with "=" (or "-", stdin) would not be read as a file: refused
+  // loudly — silently dropping it would send the request without its session.
+  if (input.cookieFile && (input.cookieFile.includes('=') || input.cookieFile === '-')) {
+    throw new Error(`curl cookie file name must not contain "=" or be "-": ${input.cookieFile}`)
+  }
+  args.push('-b', input.cookieFile ?? '')
 
   // Body
   switch (input.bodyMode) {
@@ -593,10 +603,12 @@ interface CurlExecResult {
 function spawnCurl(
   args: string[],
   stdinBody: Buffer | null,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
+  /** curl's working directory — the request's temp dir, where `-b <name>` is read. */
+  cwd: string,
 ): Promise<CurlExecResult> {
   return new Promise((resolve) => {
-    const proc = spawn(getCurlPath(), args, { stdio: ['pipe', 'pipe', 'pipe'] })
+    const proc = spawn(getCurlPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], cwd })
     const stdoutChunks: Buffer[] = []
     const stderrChunks: Buffer[] = []
     proc.stdout.on('data', (chunk: Buffer) => stdoutChunks.push(chunk))
@@ -848,10 +860,14 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
     // The whole project jar: curl's engine picks the cookies of each hop's
     // host itself, so a redirect to another known host gets that host's
     // cookies, and never the first host's (issue #333).
-    const cookieFile = join(tempDir, 'cookies.txt')
-    await writeFile(cookieFile, netscapeCookieFile(await listJarCookies(options.projectId)), {
-      mode: CERT_MODE,
-    })
+    // Handed to curl by NAME, curl running in `tempDir`: the temp path itself
+    // may contain "=", which makes curl read `-b` as a cookie string (345-3).
+    const cookieFile = 'cookies.txt'
+    await writeFile(
+      join(tempDir, cookieFile),
+      netscapeCookieFile(await listJarCookies(options.projectId)),
+      { mode: CERT_MODE },
+    )
     let caCertPath: string | undefined
     if (options.certificates?.caCerts?.length) {
       caCertPath = join(tempDir, 'ca.pem')
@@ -916,7 +932,7 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
     })
 
     // ── Run curl ─────────────────────────────────────────────
-    const { stdout, stderr, exitCode } = await spawnCurl(args, stdinBody, options.signal)
+    const { stdout, stderr, exitCode } = await spawnCurl(args, stdinBody, options.signal, tempDir)
 
     // The user's own Cookie header (-H), for the record of what each leg sent.
     const userCookieKey = findHeaderKey(headers, 'Cookie')
