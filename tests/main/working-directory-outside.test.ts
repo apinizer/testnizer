@@ -112,8 +112,8 @@ const form = (filePath: string, over: Record<string, unknown> = {}) => ({
   formData: [{ id: 'f', key: 'upload', value: '', enabled: true, type: 'file', filePath, ...over }],
 })
 
-const sawCanary = (): boolean =>
-  received.includes(CANARY) || received === Buffer.from(CANARY).toString('base64')
+/** The file's raw bytes reached the server (a binary body is never base64 — issue #335). */
+const sawCanary = (): boolean => received.includes(CANARY)
 
 async function send(body: unknown): Promise<{ status?: number; error?: string }> {
   const res = (await harness.invoke('request:send', {

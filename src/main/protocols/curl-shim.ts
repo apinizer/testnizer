@@ -28,7 +28,17 @@ import { app } from 'electron'
 import { isProxyBypassed } from '../../shared/proxy-bypass'
 import { proxyCredentials } from '../../shared/request-settings'
 import type { HttpRequestOptions } from './http.engine'
-import { getJarCookieHeader, storeResponseCookies } from './http.engine'
+import {
+  binaryBodySummary,
+  getJarCookieHeader,
+  readBinaryBody,
+  storeResponseCookies,
+} from './http.engine'
+import {
+  classifyTransportError,
+  formatConnectionError,
+  type ConnectionErrorInfo,
+} from '../lib/error-classifier'
 
 /**
  * Locate the curl binary to spawn. Packaged installs ship a per-platform
@@ -144,6 +154,8 @@ export interface CurlApiResponse {
   bodySize?: number
   timing: CurlResponseTiming
   error?: string
+  /** Set with `error` when the request failed before curl ran — as the axios path does. */
+  errorInfo?: ConnectionErrorInfo
   cookies?: CurlResponseCookie[]
   actualRequest?: {
     method: string
@@ -675,17 +687,32 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
         }
         case 'binary':
           if (options.body.binaryPath) {
+            // An unreadable file fails the request, worded as the axios path
+            // words it — it used to go out with no body at all.
             try {
-              stdinBody = await readFile(options.body.binaryPath)
-              bodyMode = 'stdin'
-              if (!headers['Content-Type']) headers['Content-Type'] = 'application/octet-stream'
-            } catch {
-              /* fall through with no body */
+              stdinBody = readBinaryBody(options.body.binaryPath)
+            } catch (e) {
+              const classified = classifyTransportError(e, { protocol: 'http' })
+              return {
+                requestId,
+                protocol: 'http',
+                timing: { total: Math.round(performance.now() - t0) },
+                error: formatConnectionError(classified),
+                errorInfo: classified,
+              }
             }
+            bodyMode = 'stdin'
+            if (!headers['Content-Type']) headers['Content-Type'] = 'application/octet-stream'
           }
           break
       }
     }
+    // What `actualRequest.body` reports: a binary file is summarised the same
+    // way the axios path does it (issue #335), not its bytes decoded as UTF-8.
+    const sentBody =
+      stdinBody && options.body?.type === 'binary'
+        ? binaryBodySummary(options.body.binaryPath ?? '', stdinBody.length)
+        : stdinBody?.toString('utf8')
 
     // ── Cookies from jar ─────────────────────────────────────
     const proxyBypassed =
@@ -773,7 +800,7 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
           method: options.method,
           url: url.toString(),
           headers,
-          body: stdinBody ? stdinBody.toString('utf8') : undefined,
+          body: sentBody,
         },
       }
     }
@@ -862,7 +889,7 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
         method: options.method,
         url: url.toString(),
         headers,
-        body: stdinBody ? stdinBody.toString('utf8') : undefined,
+        body: sentBody,
       },
       consoleLogs: [
         {

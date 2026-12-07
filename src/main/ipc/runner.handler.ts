@@ -2,7 +2,10 @@
 // Testnizer — Collection Runner IPC Handler
 
 import { ipcMain, BrowserWindow } from 'electron'
+import { statSync } from 'fs'
+import { isAbsolute } from 'path'
 import {
+  binaryBodySummary,
   executeHttpRequest,
   HttpRequestOptions,
   stripUrlCredentials,
@@ -542,6 +545,21 @@ function headersArrayToRecord(
   return Object.keys(out).length === 0 ? undefined : out
 }
 
+/**
+ * Size of a binary body's file for the record, when it is an absolute path to
+ * a regular file. A relative path is resolved by the engine (Working
+ * directory, issue #276), not here — the summary then carries the name only.
+ */
+function binaryFileSize(filePath: string): number | undefined {
+  if (!isAbsolute(filePath)) return undefined
+  try {
+    const st = statSync(filePath)
+    return st.isFile() ? st.size : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function requestBodyToString(body?: {
   type: string
   content?: string
@@ -553,8 +571,16 @@ function requestBodyToString(body?: {
     type?: string
     filePath?: string
   }>
+  binaryPath?: string
 }): string | undefined {
   if (!body) return undefined
+  // A request that got no response has no engine `actualRequest`: summarise
+  // the file the engine's way (issue #335), never its bytes or base64.
+  if (body.type === 'binary') {
+    return body.binaryPath
+      ? binaryBodySummary(body.binaryPath, binaryFileSize(body.binaryPath))
+      : undefined
+  }
   // Multipart can't be reproduced as text — show a key=value preview with
   // file refs so the runner-result panel still surfaces *what* was sent.
   if (body.type === 'form-data' && body.formData) {
