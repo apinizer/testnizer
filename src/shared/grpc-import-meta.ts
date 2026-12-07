@@ -5,7 +5,7 @@
  *
  * The `.proto` importer used to write only a top-level `request_schema.grpc`, which
  * no opener read, so those rows opened with no proto, service or method. Rows from
- * then still exist: `protocolMetadataOf` reads them the same way.
+ * then still exist: `protocolMetadataOf` (`protocol-metadata.ts`) reads them the same way.
  */
 export interface ImportedGrpcCall {
   protoPath?: unknown
@@ -59,15 +59,4 @@ export function importedGrpcMetadata(
       metadata: [],
     },
   }
-}
-
-/** The block an opener hands to `restoreProtocolFromMetadata`, for a parsed `request_schema`. */
-export function protocolMetadataOf(schema: {
-  metadata?: unknown
-  grpc?: unknown
-  body?: unknown
-}): unknown {
-  if (schema.metadata || !schema.grpc || typeof schema.grpc !== 'object') return schema.metadata
-  const content = (schema.body as { content?: unknown } | null | undefined)?.content
-  return importedGrpcMetadata(schema.grpc as ImportedGrpcCall, text(content))
 }

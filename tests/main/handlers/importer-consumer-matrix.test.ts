@@ -71,6 +71,7 @@ const { openEndpointTab } = await import('../../../src/renderer/lib/open-endpoin
 const { useRequestStore } = await import('../../../src/renderer/stores/request.store')
 const { useGrpcStore } = await import('../../../src/renderer/stores/grpc.store')
 const { useGraphQLStore } = await import('../../../src/renderer/stores/graphql.store')
+const { useSoapStore } = await import('../../../src/renderer/stores/soap.store')
 const { useTabsStore } = await import('../../../src/renderer/stores/tabs.store')
 const { normalizeRequest, renderSnippet } = await import('../../../src/shared/codegen')
 const { isHttpMockableProtocol, isRunnableProtocol } = await import(
@@ -348,6 +349,15 @@ describe.each(
         expect(grpc.selectedService).toBe('echo.EchoService')
         expect(grpc.selectedMethod).toBe(row.name)
         expect(grpc.requestBody).toContain('message')
+      }
+      if (row.protocol === 'soap') {
+        // Issue #330: the SOAP editor on the imported operation, in WSDL mode.
+        expect(tab?.protocol, row.name).toBe('soap')
+        const soap = useSoapStore.getState()
+        expect(soap.mode, row.name).toBe('wsdl')
+        expect(soap.selectedOperation, row.name).toBeTruthy()
+        expect(row.name.startsWith(soap.selectedOperation ?? '-'), row.name).toBe(true)
+        expectCleanUrl('soap tab', soap.endpointUrl, row)
       }
       if (row.protocol === 'graphql') {
         const graphql = useGraphQLStore.getState()

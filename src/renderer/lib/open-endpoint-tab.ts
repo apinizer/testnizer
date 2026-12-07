@@ -15,6 +15,7 @@ import {
 import { useTabsStore } from '../stores/tabs.store'
 import { useRequestStore } from '../stores/request.store'
 import { useResponseStore } from '../stores/response.store'
+import { useSoapStore } from '../stores/soap.store'
 import {
   requestStoreSettings,
   restoreProtocolFromMetadata,
@@ -26,7 +27,7 @@ import {
   type RequestSettings,
 } from '../../shared/request-settings'
 import { switchActiveTab } from './activate-tab'
-import { protocolMetadataOf } from '../../shared/grpc-import-meta'
+import { protocolMetadataOf } from '../../shared/protocol-metadata'
 
 /** The open tab showing the row `id`, if any. */
 export function findOpenTabFor(id: string): Tab | undefined {
@@ -163,92 +164,111 @@ export async function openEndpointTab(id: string): Promise<void> {
   try {
     const result = (await window.api?.endpoint?.get(id)) as {
       success: boolean
-      data?: {
-        id: string
-        name: string
-        method: string
-        path: string
-        protocol: string
-        request_schema?: string
-      } | null
+      data?: EndpointRowForTab | null
     }
-    if (result?.success && result.data) {
-      const ep = result.data
-      const protocol = (ep.protocol || 'http') as Protocol
-      let params: KeyValuePair[] = []
-      let headers: KeyValuePair[] = []
-      let body: RequestBody = { type: 'none' }
-      let auth: AuthConfig = { type: 'none' }
-      let preScript = ''
-      let postScript = ''
-      let assertions: TestAssertion[] = []
-      let url = ep.path
-      let method = ep.method || 'GET'
-      let metadata: unknown = undefined
-      let settings: RequestSettings = {}
-      let pathVariables: PathVariableLike[] = []
-
-      if (ep.request_schema) {
-        try {
-          const schema = JSON.parse(ep.request_schema)
-          settings = readRequestSettings(schema)
-          pathVariables = readPathVariables(schema)
-          params = schema.params || []
-          headers = schema.headers || []
-          body = schema.body || { type: 'none' }
-          auth = schema.auth || { type: 'none' }
-          preScript = schema.preScript ?? ''
-          postScript = schema.postScript ?? ''
-          assertions = schema.assertions ?? []
-          if (schema.url) url = schema.url
-          if (schema.method) method = schema.method
-          metadata = protocolMetadataOf(schema)
-        } catch {
-          /* ignore */
-        }
-      }
-
-      useTabsStore.getState().openPreviewTab({
-        id: tabId,
-        name: ep.name,
-        protocol,
-        method,
-        url,
-        endpointId: ep.id,
-      })
-      const realTabId = useTabsStore.getState().activeTabId || tabId
-      useRequestStore.getState().switchToTab(realTabId)
-      // Named explicitly: this runs inside an async function, and the rule is
-      // that an async writer passes the tab it means (issue #76). It happens to
-      // be correct without it today only because no `await` sits between the
-      // `switchToTab` above and this line — which is not something the next
-      // edit should have to notice.
-      useResponseStore.getState().clearResponse(realTabId)
-      useRequestStore.getState().loadFromEndpoint({
-        method: method as HttpMethod,
-        url,
-        params,
-        headers,
-        body,
-        auth,
-        preScript,
-        postScript,
-        assertions,
-        ...requestStoreSettings(settings),
-        pathVariables,
-      })
-      restoreRequestSettings(protocol, settings)
-      // Restore protocol-specific state from request_schema.metadata (#18).
-      if (metadata) {
-        try {
-          restoreProtocolFromMetadata(protocol, metadata)
-        } catch {
-          /* malformed metadata — skip protocol restore */
-        }
-      }
-    }
+    if (result?.success && result.data) openEndpointRowTab(result.data)
   } catch {
     /* ignore — caller will see nothing change */
+  }
+}
+
+/** The `endpoints` columns a tab opens from. */
+export interface EndpointRowForTab {
+  id: string
+  name: string
+  method: string
+  path: string
+  protocol: string
+  request_schema?: string
+}
+
+/**
+ * Open an `endpoints` row in the preview tab and hydrate the request store
+ * and its protocol's editor from `request_schema`. The ONE endpoint opener:
+ * the APIs tree (single and double click) and `openEndpointTab` both call it.
+ * The tree used to carry its own copy, which opened a WSDL-imported SOAP row
+ * in the HTTP editor while this one opened the SOAP editor (issue #330).
+ */
+export function openEndpointRowTab(ep: EndpointRowForTab): void {
+  const tabId = `tab-${ep.id}`
+  const protocol = (ep.protocol || 'http') as Protocol
+  let params: KeyValuePair[] = []
+  let headers: KeyValuePair[] = []
+  let body: RequestBody = { type: 'none' }
+  let auth: AuthConfig = { type: 'none' }
+  let preScript = ''
+  let postScript = ''
+  let assertions: TestAssertion[] = []
+  let url = ep.path
+  let method = ep.method || 'GET'
+  let metadata: unknown = undefined
+  let settings: RequestSettings = {}
+  let pathVariables: PathVariableLike[] = []
+
+  if (ep.request_schema) {
+    try {
+      const schema = JSON.parse(ep.request_schema)
+      settings = readRequestSettings(schema)
+      pathVariables = readPathVariables(schema)
+      params = schema.params || []
+      headers = schema.headers || []
+      body = schema.body || { type: 'none' }
+      auth = schema.auth || { type: 'none' }
+      preScript = schema.preScript ?? ''
+      postScript = schema.postScript ?? ''
+      assertions = schema.assertions ?? []
+      if (schema.url) url = schema.url
+      if (schema.method) method = schema.method
+      // An old importer's top-level block (gRPC, WSDL / SoapUI) is read in the
+      // editor's `metadata` shape here.
+      metadata = protocolMetadataOf(schema)
+    } catch {
+      /* ignore */
+    }
+  }
+
+  useTabsStore.getState().openPreviewTab({
+    id: tabId,
+    name: ep.name,
+    protocol,
+    method,
+    url,
+    endpointId: ep.id,
+  })
+  const realTabId = useTabsStore.getState().activeTabId || tabId
+  useRequestStore.getState().switchToTab(realTabId)
+  // Named explicitly: the callers are async, and the rule is that an async
+  // writer passes the tab it means (issue #76).
+  useResponseStore.getState().clearResponse(realTabId)
+  useRequestStore.getState().loadFromEndpoint({
+    method: method as HttpMethod,
+    url,
+    params,
+    headers,
+    body,
+    auth,
+    preScript,
+    postScript,
+    assertions,
+    ...requestStoreSettings(settings),
+    pathVariables,
+  })
+  restoreRequestSettings(protocol, settings)
+  if (protocol === 'soap' && !metadata) {
+    // A SOAP row with no metadata at all (saved before metadata existed):
+    // the SOAP store reads it as a Manual request over the raw XML, its
+    // action / version recovered from the stored headers.
+    const soap = useSoapStore.getState()
+    soap.switchToTab(realTabId)
+    soap.loadFromEndpoint({ url, body, headers, soap: undefined })
+  }
+  // Restore protocol-specific state from request_schema.metadata (#18).
+  if (metadata) {
+    try {
+      restoreProtocolFromMetadata(protocol, metadata)
+    } catch {
+      /* malformed metadata — skip protocol restore */
+    }
   }
 }
 

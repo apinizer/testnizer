@@ -17,6 +17,7 @@ export default function SoapWsdlImport() {
       <div className="flex gap-2">
         <input
           type="text"
+          data-testid="soap-wsdl-url"
           value={wsdlUrl}
           onChange={(e) => setWsdlUrl(e.target.value)}
           placeholder="https://example.com/service?wsdl"

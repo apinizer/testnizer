@@ -40,9 +40,13 @@ import {
   withSoapTransportHeaders,
 } from '../../shared/soap-transport'
 import { isWsSecurityEnabled, resolveWsSecurityVariables } from '../../shared/soap-wsse'
+import { SOAP_MANUAL_SAMPLE } from '../../shared/soap-meta'
 import { t } from '../lib/i18n'
 
-/** SOAP metadata stored in endpoint request_schema.soap */
+/**
+ * The WSDL-mode input of `loadFromEndpoint`: a saved row's `metadata.soap`
+ * (`src/shared/soap-meta.ts`), mapped by `restoreProtocolFromMetadata`.
+ */
 interface SoapEndpointMeta {
   wsdlUrl?: string
   serviceName?: string
@@ -225,8 +229,8 @@ function emptySoapTabState(): TabSoapState {
     manualSoapAction: '',
     manualSoapVersion: 'soap11',
     mode: 'wsdl',
-    manualOperationName: 'Echo',
-    manualOperationNamespace: 'http://example.com/echo',
+    manualOperationName: SOAP_MANUAL_SAMPLE.operationName,
+    manualOperationNamespace: SOAP_MANUAL_SAMPLE.operationNamespace,
     withheldCredentials: [],
   }
 }
@@ -320,8 +324,9 @@ export const useSoapStore = create<SoapStore>((set, get) => ({
   manualSoapAction: persisted.current.manualSoapAction ?? '',
   manualSoapVersion: persisted.current.manualSoapVersion ?? 'soap11',
   mode: persisted.current.mode ?? 'wsdl',
-  manualOperationName: persisted.current.manualOperationName ?? 'Echo',
-  manualOperationNamespace: persisted.current.manualOperationNamespace ?? 'http://example.com/echo',
+  manualOperationName: persisted.current.manualOperationName ?? SOAP_MANUAL_SAMPLE.operationName,
+  manualOperationNamespace:
+    persisted.current.manualOperationNamespace ?? SOAP_MANUAL_SAMPLE.operationNamespace,
   // Transient — never restored
   isLoading: false,
   parseError: null,

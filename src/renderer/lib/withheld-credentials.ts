@@ -48,7 +48,7 @@ import {
 } from './save-active-request'
 import { readRequestSettings } from '../../shared/request-settings'
 import { readPathVariables } from '../../shared/path-variables'
-import { protocolMetadataOf } from '../../shared/grpc-import-meta'
+import { protocolMetadataOf } from '../../shared/protocol-metadata'
 import type {
   AuthConfig,
   HttpMethod,
