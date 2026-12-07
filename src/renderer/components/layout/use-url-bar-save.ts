@@ -1,9 +1,5 @@
 import { useState } from 'react'
-import { useUIStore } from '../../stores/ui.store'
-import { useTabsStore } from '../../stores/tabs.store'
-import { saveActiveRequestInPlace } from '../../lib/save-active-request'
-import { useTranslation } from '../../lib/i18n'
-import { toast } from '../../lib/toast'
+import { saveActiveTab } from '../../lib/save-active-tab'
 
 export interface UrlBarSaveState {
   save: () => Promise<void>
@@ -15,43 +11,36 @@ export interface UrlBarSaveState {
 /**
  * The URL bar's Save action — ONE handler for the wide layout's `save-btn` and
  * the compact layout's overflow-menu item (issue #251), so the two can never
- * drift. Unsaved / orphaned tab → Save dialog; saved → in place through the
- * same helper as Ctrl+S and "Save & Close".
+ * drift. The decision (unsaved / orphaned tab → Save dialog; saved → in place)
+ * is Ctrl+S's own (`saveActiveTab`, issue #331); only the feedback differs:
+ * an inline ✓ / ✗ chip instead of the chord's toasts.
  */
 export function useUrlBarSave(): UrlBarSaveState {
-  const { t } = useTranslation()
-  const setShowEndpointSaveModal = useUIStore((s) => s.setShowEndpointSaveModal)
-  const activeTab = useTabsStore((s) => s.tabs.find((tab) => tab.id === s.activeTabId))
   const [loading, setLoading] = useState(false)
   const [ok, setOk] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  function showError(message: string | undefined): void {
+    // Never swallow: the user would think the work was saved.
+    setError(message || 'Save failed')
+    setTimeout(() => setError(null), 4000)
+  }
+
   async function save(): Promise<void> {
-    const isSaved = activeTab?.savedRequestId || activeTab?.endpointId || activeTab?.testSuiteItemId
-    if (!isSaved) {
-      // Not saved yet — open the Save dialog. A tab whose row was deleted
-      // from the sidebar says so (issue #269).
-      if (activeTab?.orphaned) toast.info(t('toast.requestOrphaned'))
-      setShowEndpointSaveModal(true)
-      return
-    }
-    setLoading(true)
-    setError(null)
     try {
-      const result = await saveActiveRequestInPlace()
-      if (result.notApplicable) {
-        // No row to write in place (issue #269) — same fallback as Ctrl+S.
-        if (result.orphaned) toast.info(t('toast.requestOrphaned'))
-        setShowEndpointSaveModal(true)
-        return
-      }
-      if (!result.success) throw new Error(result.error || 'Save failed')
-      setOk(true)
-      setTimeout(() => setOk(false), 1500)
+      await saveActiveTab({
+        saving: () => {
+          setLoading(true)
+          setError(null)
+        },
+        saved: () => {
+          setOk(true)
+          setTimeout(() => setOk(false), 1500)
+        },
+        failed: showError,
+      })
     } catch (e) {
-      // Never swallow: the user would think the work was saved.
-      setError((e as Error).message || 'Save failed')
-      setTimeout(() => setError(null), 4000)
+      showError((e as Error).message)
     } finally {
       setLoading(false)
     }

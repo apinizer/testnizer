@@ -13,7 +13,7 @@ import type { Tab } from '../types'
  * Server / Mock MCP Server editors: they carry no request to be dirty against (the mock editor
  * has its own save flow).
  *
- * Shared with the Ctrl+S handler in `keyboard-shortcuts.ts` — keep ONE
+ * Shared with the Ctrl+S decision in `save-active-tab.ts` — keep ONE
  * request-tab predicate so the dirty dot, the close confirm and the save
  * routing can never disagree about what counts as a request tab.
  */

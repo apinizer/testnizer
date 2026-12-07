@@ -2,8 +2,9 @@
 // Global Ctrl/Cmd+S → Mock MCP editor bridge (issue #210 follow-up).
 //
 // The editor handles Ctrl+S itself while focus is inside it. With focus
-// elsewhere (the Workbench tab strip, the tree) only the global shortcut in
-// `keyboard-shortcuts.ts` sees the chord; it asks the open editor to run its
+// elsewhere (the Workbench tab strip, the tree) the chord — or the palette's
+// "Save endpoint" / File → Save, which share its decision in
+// `save-active-tab.ts` — asks the open editor to run its
 // OWN save — blank-default warning included — instead of duplicating that
 // flow or falling through to a project / endpoint Save dialog.
 
