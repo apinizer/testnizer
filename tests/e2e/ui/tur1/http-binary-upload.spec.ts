@@ -111,10 +111,10 @@ uiTest.describe('Tur1 — Binary body upload [MST-037]', () => {
     'MST-037c small text file uploaded as octet-stream echoes back correctly',
     async ({ window }) => {
       const txtFile = path.join(UPLOAD_DIR, 'small.txt')
-      // The HTTP engine reads binaryPath and base64-encodes the file before
-      // sending (src/main/protocols/http.engine.ts: readFileSync(...).toString('base64')),
-      // so the echo server's `data` field holds the base64 form, not the raw bytes.
-      const expectedBase64 = fs.readFileSync(txtFile).toString('base64')
+      // Issue #335: a binary body goes out as the file's raw bytes. The bug sent
+      // the base64 TEXT of the file (1369 bytes → 1828), so the exact length and
+      // the exact content are what this checks.
+      const bytes = fs.readFileSync(txtFile)
 
       const res = await sendRequest(window, {
         method: 'POST',
@@ -129,9 +129,16 @@ uiTest.describe('Tur1 — Binary body upload [MST-037]', () => {
         },
       })
       expect(res.status).toBe(200)
-      // Echo server returns data field for POST — it round-trips the base64 payload
-      const body = typeof res.body === 'string' ? res.body : JSON.stringify(res.body ?? {})
-      expect(body).toContain(expectedBase64)
+      // `/post` echoes the body as UTF-8 text (`data`) and the request headers;
+      // small.txt is ASCII, so `data` is the file byte for byte.
+      const echo = (typeof res.body === 'string' ? JSON.parse(res.body) : res.body) as {
+        data: string
+        headers: Record<string, string>
+      }
+      expect(Number(echo.headers['content-length'])).toBe(bytes.length)
+      expect(Buffer.byteLength(echo.data, 'utf8')).toBe(bytes.length)
+      expect(echo.data).toBe(bytes.toString('utf8'))
+      expect(echo.data).not.toBe(bytes.toString('base64'))
     },
   )
 })
