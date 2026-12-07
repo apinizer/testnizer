@@ -30,6 +30,7 @@ import { setLocale } from '../../src/renderer/lib/i18n'
 import { useUIStore } from '../../src/renderer/stores/ui.store'
 import SocketIOEditor from '../../src/renderer/components/protocols/SocketIOEditor'
 import type { Tab } from '../../src/renderer/types'
+import { importInOrder } from './helpers/import-in-order'
 
 const TOKEN = 'sio-LITERAL-secret-9c41'
 const KEY = 'testnizer-socketio'
@@ -88,12 +89,12 @@ function installRowApi() {
 /** Fresh module graph — every store rehydrates from localStorage like a launch. */
 async function launch() {
   vi.resetModules()
-  const [tabs, sio, save, ws, token] = await Promise.all([
-    import('../../src/renderer/stores/tabs.store'),
-    import('../../src/renderer/stores/socketio.store'),
-    import('../../src/renderer/lib/save-active-request'),
-    import('../../src/renderer/stores/workspace.store'),
-    import('../../src/renderer/lib/socketio-saved-token'),
+  const [tabs, sio, save, ws, token] = await importInOrder([
+    () => import('../../src/renderer/stores/tabs.store'),
+    () => import('../../src/renderer/stores/socketio.store'),
+    () => import('../../src/renderer/lib/save-active-request'),
+    () => import('../../src/renderer/stores/workspace.store'),
+    () => import('../../src/renderer/lib/socketio-saved-token'),
   ])
   // The APIs-tree refresh after a save is not under test.
   ws.useWorkspaceStore.setState({ refreshTree: async () => {} } as never)

@@ -19,24 +19,25 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Tab } from '../../src/renderer/types'
+import { importInOrder } from './helpers/import-in-order'
 
 vi.setConfig({ testTimeout: 30_000 })
 
 async function launch() {
   vi.resetModules()
   ;(window as unknown as { api: unknown }).api = {}
-  const [tabs, req, activate, mqtt, ws, sio, sse, grpc, gql, soap, mcp] = await Promise.all([
-    import('../../src/renderer/stores/tabs.store'),
-    import('../../src/renderer/stores/request.store'),
-    import('../../src/renderer/lib/activate-tab'),
-    import('../../src/renderer/stores/mqtt.store'),
-    import('../../src/renderer/stores/websocket.store'),
-    import('../../src/renderer/stores/socketio.store'),
-    import('../../src/renderer/stores/sse.store'),
-    import('../../src/renderer/stores/grpc.store'),
-    import('../../src/renderer/stores/graphql.store'),
-    import('../../src/renderer/stores/soap.store'),
-    import('../../src/renderer/stores/mcp.store'),
+  const [tabs, req, activate, mqtt, ws, sio, sse, grpc, gql, soap, mcp] = await importInOrder([
+    () => import('../../src/renderer/stores/tabs.store'),
+    () => import('../../src/renderer/stores/request.store'),
+    () => import('../../src/renderer/lib/activate-tab'),
+    () => import('../../src/renderer/stores/mqtt.store'),
+    () => import('../../src/renderer/stores/websocket.store'),
+    () => import('../../src/renderer/stores/socketio.store'),
+    () => import('../../src/renderer/stores/sse.store'),
+    () => import('../../src/renderer/stores/grpc.store'),
+    () => import('../../src/renderer/stores/graphql.store'),
+    () => import('../../src/renderer/stores/soap.store'),
+    () => import('../../src/renderer/stores/mcp.store'),
   ])
   return {
     useTabsStore: tabs.useTabsStore,

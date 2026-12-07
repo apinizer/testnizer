@@ -652,7 +652,10 @@ describe('the same import twice', () => {
   })
 })
 
-describe('Clone from Git (real git)', () => {
+// Real git (clone, pull, switch, merge) takes seconds under a loaded full run;
+// the 5 s default timed out here three times in one session. The sibling
+// real-git suites (git-two-machines) give each test 30 s.
+describe('Clone from Git (real git)', { timeout: 30_000 }, () => {
   let root = ''
   let fx: RealGitFixture
   const setDb = (next: Database.Database): void => {

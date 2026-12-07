@@ -17,6 +17,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { KeyValuePair, Tab } from '../../src/renderer/types'
+import { importInOrder } from './helpers/import-in-order'
 
 // One object for every module graph `launch()` builds.
 const toastMock = vi.hoisted(() => ({
@@ -74,19 +75,19 @@ function installApi() {
 async function launch() {
   vi.resetModules()
   const [tabs, req, mcp, ws, sse, sio, gql, grpc, save, wsStore, activate, soap] =
-    await Promise.all([
-      import('../../src/renderer/stores/tabs.store'),
-      import('../../src/renderer/stores/request.store'),
-      import('../../src/renderer/stores/mcp.store'),
-      import('../../src/renderer/stores/websocket.store'),
-      import('../../src/renderer/stores/sse.store'),
-      import('../../src/renderer/stores/socketio.store'),
-      import('../../src/renderer/stores/graphql.store'),
-      import('../../src/renderer/stores/grpc.store'),
-      import('../../src/renderer/lib/save-active-request'),
-      import('../../src/renderer/stores/workspace.store'),
-      import('../../src/renderer/lib/activate-tab'),
-      import('../../src/renderer/stores/soap.store'),
+    await importInOrder([
+      () => import('../../src/renderer/stores/tabs.store'),
+      () => import('../../src/renderer/stores/request.store'),
+      () => import('../../src/renderer/stores/mcp.store'),
+      () => import('../../src/renderer/stores/websocket.store'),
+      () => import('../../src/renderer/stores/sse.store'),
+      () => import('../../src/renderer/stores/socketio.store'),
+      () => import('../../src/renderer/stores/graphql.store'),
+      () => import('../../src/renderer/stores/grpc.store'),
+      () => import('../../src/renderer/lib/save-active-request'),
+      () => import('../../src/renderer/stores/workspace.store'),
+      () => import('../../src/renderer/lib/activate-tab'),
+      () => import('../../src/renderer/stores/soap.store'),
     ])
   wsStore.useWorkspaceStore.setState({ refreshTree: async () => {} } as never)
   return {

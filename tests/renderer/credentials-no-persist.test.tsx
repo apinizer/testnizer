@@ -30,6 +30,7 @@ import { useRequestStore } from '../../src/renderer/stores/request.store'
 import { useMcpStore } from '../../src/renderer/stores/mcp.store'
 import AuthTab from '../../src/renderer/components/request/AuthTab'
 import McpAuthSection from '../../src/renderer/components/protocols/mcp/McpAuthSection'
+import { importInOrder } from './helpers/import-in-order'
 
 const SECRET = 'LITERAL-secret-244-a1'
 const PASS = 'LITERAL-pass-244-b2'
@@ -98,17 +99,17 @@ function installRowApi() {
 /** Fresh module graph — every store rehydrates from localStorage like a launch. */
 async function launch() {
   vi.resetModules()
-  const [tabs, req, mcp, ws, sse, gql, grpc, save, wsStore, activate] = await Promise.all([
-    import('../../src/renderer/stores/tabs.store'),
-    import('../../src/renderer/stores/request.store'),
-    import('../../src/renderer/stores/mcp.store'),
-    import('../../src/renderer/stores/websocket.store'),
-    import('../../src/renderer/stores/sse.store'),
-    import('../../src/renderer/stores/graphql.store'),
-    import('../../src/renderer/stores/grpc.store'),
-    import('../../src/renderer/lib/save-active-request'),
-    import('../../src/renderer/stores/workspace.store'),
-    import('../../src/renderer/lib/activate-tab'),
+  const [tabs, req, mcp, ws, sse, gql, grpc, save, wsStore, activate] = await importInOrder([
+    () => import('../../src/renderer/stores/tabs.store'),
+    () => import('../../src/renderer/stores/request.store'),
+    () => import('../../src/renderer/stores/mcp.store'),
+    () => import('../../src/renderer/stores/websocket.store'),
+    () => import('../../src/renderer/stores/sse.store'),
+    () => import('../../src/renderer/stores/graphql.store'),
+    () => import('../../src/renderer/stores/grpc.store'),
+    () => import('../../src/renderer/lib/save-active-request'),
+    () => import('../../src/renderer/stores/workspace.store'),
+    () => import('../../src/renderer/lib/activate-tab'),
   ])
   // Absent before issue #244 — the activation-reload tests need it.
   const reload = await import('../../src/renderer/lib/withheld-credentials').catch(() => null)
