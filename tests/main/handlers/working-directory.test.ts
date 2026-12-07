@@ -104,9 +104,8 @@ const formBody = (filePath: string) => ({
   formData: [{ id: 'f1', key: 'upload', value: '', enabled: true, type: 'file', filePath }],
 })
 
-/** What a binary body puts on the wire (the engine sends it base64-encoded). */
-const sawBinary = (): boolean =>
-  received.includes(CONTENT) || received === Buffer.from(CONTENT).toString('base64')
+/** A binary body puts the file's bytes on the wire as they are (issue #335). */
+const sawBinary = (): boolean => received === CONTENT
 
 async function send(body: unknown): Promise<{ status?: number; error?: string }> {
   const res = (await harness.invoke('request:send', {

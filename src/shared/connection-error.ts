@@ -34,6 +34,7 @@ export const CONNECTION_ERROR_KINDS = [
   'aborted',
   'spawn-failed',
   'proxy',
+  'body-file',
   'unknown',
 ] as const
 
@@ -142,6 +143,12 @@ export const CONNECTION_ERROR_TEXT_EN: Record<
   proxy: {
     what: 'Proxy connection failed',
     hint: 'Check the proxy host, port, username and password in the project or app Settings',
+  },
+  // The request's own body file (binary body, issue #335), read before any
+  // connection: `detail` is the path, `code` the OS reason (ENOENT, EISDIR…).
+  'body-file': {
+    what: 'Cannot read the body file',
+    hint: 'Check that the file exists and can be read, or choose it again in the Body tab',
   },
   unknown: { what: 'Connection failed' },
 }

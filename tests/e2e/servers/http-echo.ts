@@ -160,6 +160,23 @@ export async function startHttpEchoServer(port: number): Promise<HttpEchoServer>
       return
     }
 
+    /*
+     * The request body as the server received it, byte for byte (issue #335):
+     * its length, SHA-256 and hex. `/post` decodes the body as UTF-8 text, so a
+     * non-UTF-8 byte arrives there as U+FFFD and a client that sends the file's
+     * base64 TEXT instead of its bytes cannot be told apart by `data` alone.
+     */
+    if (path === '/raw-body') {
+      jsonResponse(200, {
+        method,
+        length: bodyBuf.length,
+        sha256: crypto.createHash('sha256').update(bodyBuf).digest('hex'),
+        hex: bodyBuf.toString('hex'),
+        contentType: headers['content-type'] ?? null,
+      })
+      return
+    }
+
     if (path === '/get' && (method === 'GET' || method === 'HEAD' || method === 'OPTIONS')) {
       if (method === 'HEAD') {
         res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -441,6 +458,21 @@ export async function startHttpEchoServer(port: number): Promise<HttpEchoServer>
     if (path === '/cookies/set' && method === 'GET' && url.searchParams.size > 0) {
       const cookies = Array.from(url.searchParams.entries()).map(
         ([name, value]) => `${name}=${value}; Path=/`,
+      )
+      res.writeHead(302, {
+        'Content-Type': 'application/json',
+        Location: `${url.origin}/cookies`,
+        'Set-Cookie': cookies,
+      })
+      res.end()
+      return
+    }
+
+    // httpbin's `/cookies/delete?a&b`: expire the named cookies, 302 → /cookies.
+    // Lets a spec take back a cookie it put in the app's jar (issue #333).
+    if (path === '/cookies/delete' && method === 'GET' && url.searchParams.size > 0) {
+      const cookies = Array.from(url.searchParams.keys()).map(
+        (name) => `${name}=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/`,
       )
       res.writeHead(302, {
         'Content-Type': 'application/json',

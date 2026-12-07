@@ -10,7 +10,7 @@ import https from 'https'
 import { URL } from 'url'
 import { performance } from 'perf_hooks'
 import FormData from 'form-data'
-import { createReadStream, statSync } from 'fs'
+import { createReadStream, readFileSync, statSync } from 'fs'
 import { basename } from 'path'
 import { applyDefaultUserAgent } from '../lib/user-agent'
 // Default Content-Type per body type + its precedence check come from the same
@@ -23,6 +23,7 @@ import {
 } from '../../shared/http-auto-headers'
 import { parseSseBody } from '../lib/sse-body-parser'
 import {
+  bodyFileError,
   classifyTransportError,
   formatConnectionError,
   hintForHttpStatus,
@@ -592,7 +593,8 @@ function applyAuth(
           auth.awsSignature.secretKey,
           auth.awsSignature.region,
           auth.awsSignature.service,
-          (config.data as string) ?? '',
+          // A binary body is a Buffer: the payload hash covers its raw bytes.
+          (config.data as string | Buffer | undefined) ?? '',
         )
         config.headers = { ...config.headers, ...awsHeaders }
       }
@@ -800,7 +802,7 @@ function generateAwsSignatureHeaders(
   secretKey: string,
   region: string,
   service: string,
-  body: string,
+  body: string | Buffer,
 ): Record<string, string> {
   const parsed = new URL(url)
   const now = new Date()
@@ -968,6 +970,40 @@ function attachSocketTimings(httpsAgent: https.Agent, httpAgent: http.Agent): So
   return timings
 }
 
+/**
+ * The sent-request record of a binary body (issue #335). The file goes on the
+ * wire as raw bytes, but everything that reads `actualRequest.body` — the
+ * Console, a Run's results and history, a saved example's `sent` copy — is
+ * text, so it gets a summary in the multipart summary's style instead: never
+ * the bytes decoded as text, never base64. Both transports use it, and the
+ * Runner's record of a request that never got a response (size unknown when
+ * the file could not be read).
+ */
+export function binaryBodySummary(filePath: string, byteLength?: number): string {
+  const name = basename(filePath)
+  return byteLength === undefined ? `<file ${name}>` : `<file ${name}, ${byteLength} bytes>`
+}
+
+/**
+ * A binary body's file, read for sending — by both transports, so they fail
+ * the same way. A missing, unreadable or non-regular path is a HARD error,
+ * never an empty body (the multipart rule, issue #46): a request that quietly
+ * goes out without its payload fails on the server with no clue why. The
+ * error is coded (`body-file`, path as detail) so the response panel writes it
+ * in the active locale — both transports classify it to the same `errorInfo`.
+ */
+export function readBinaryBody(filePath: string): Buffer {
+  let code: string | undefined
+  try {
+    const st = statSync(filePath)
+    if (st.isFile()) return readFileSync(filePath)
+    if (st.isDirectory()) code = 'EISDIR'
+  } catch (e) {
+    code = (e as NodeJS.ErrnoException).code
+  }
+  throw bodyFileError(filePath, code)
+}
+
 // ─── Main execute function ───────────────────────────────────
 
 export async function executeHttpRequest(options: HttpRequestOptions): Promise<ApiResponse> {
@@ -1049,7 +1085,7 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
     }
 
     // Build body
-    let data: string | URLSearchParams | FormData | undefined
+    let data: string | URLSearchParams | FormData | Buffer | undefined
     let contentType: string | undefined
 
     if (options.body && options.body.type !== 'none') {
@@ -1142,8 +1178,10 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
         }
         case 'binary':
           if (options.body.binaryPath) {
-            const fs = await import('fs')
-            data = fs.readFileSync(options.body.binaryPath).toString('base64')
+            // The file's bytes as they are — axios sets Content-Length from the
+            // Buffer. It used to go out base64-encoded (issue #335), unlike the
+            // curl sidecar, which always piped the raw file.
+            data = readBinaryBody(options.body.binaryPath)
             contentType = defaultContentTypeForBody('binary')
           }
           break
@@ -1410,6 +1448,8 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
         }
       }
       actualBody = summary.join('\n')
+    } else if (Buffer.isBuffer(data)) {
+      actualBody = binaryBodySummary(options.body?.binaryPath ?? '', data.length)
     } else if (data) {
       actualBody = data.toString()
     }

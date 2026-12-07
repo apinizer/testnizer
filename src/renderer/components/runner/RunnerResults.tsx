@@ -23,6 +23,7 @@ import { displayRunEnvironment } from '../../lib/run-environment-label'
 import CriticalBadge from './CriticalBadge'
 import RunReportExportButtons from './RunReportExportButtons'
 import { keyRunResults, type KeyedRunResult } from '../../lib/run-result-key'
+import { connectErrorText } from '../../lib/connection-error'
 import {
   filterKeyedRunResults,
   runResultMethods,
@@ -932,8 +933,22 @@ export default function RunnerResults({
           {detailTab === 'response' && (
             <div className="flex flex-1 flex-col overflow-hidden">
               {selectedResult.error ? (
-                <div className="p-4" style={{ fontSize: 13, color: '#cc2200' }}>
-                  {selectedResult.error}
+                <div
+                  className="p-4"
+                  style={{ fontSize: 13, color: '#cc2200' }}
+                  data-testid="run-result-error"
+                >
+                  {/* The Send response pane's translator: a classified
+                      transport error in the UI language, any other error
+                      (script, config, older history row) as written. */}
+                  {connectErrorText(
+                    {
+                      error: selectedResult.error,
+                      errorInfo: selectedResult.errorInfo,
+                      protocol: selectedResult.errorProtocol,
+                    },
+                    selectedResult.error,
+                  )}
                 </div>
               ) : (
                 <>

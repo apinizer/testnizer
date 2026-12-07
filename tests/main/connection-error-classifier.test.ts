@@ -100,6 +100,7 @@ describe('shared kind catalogue', () => {
         'aborted',
         'spawn-failed',
         'proxy',
+        'body-file',
         'unknown',
       ].sort(),
     )

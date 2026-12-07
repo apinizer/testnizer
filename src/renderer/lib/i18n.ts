@@ -4989,6 +4989,9 @@ const translations: Record<Locale, Record<string, string>> = {
       'Check the proxy host, port, username and password in the project or app Settings',
     'connError.spawn-failed.what': 'Could not start the server command',
     'connError.spawn-failed.hint': 'Check that the command is installed and on PATH',
+    'connError.body-file.what': 'Cannot read the body file',
+    'connError.body-file.hint':
+      'Check that the file exists and can be read, or choose it again in the Body tab',
     'connError.unknown.what': 'Connection failed',
     // Store fallbacks, option tables, copy names (Turkish UI sweep)
     'common.copyName': '{name} (copy)',
@@ -10063,6 +10066,9 @@ const translations: Record<Locale, Record<string, string>> = {
     'connError.spawn-failed.what': 'Sunucu komutu başlatılamadı',
     'connError.spawn-failed.hint':
       'Komutun kurulu olduğunu ve PATH üzerinde bulunduğunu kontrol edin',
+    'connError.body-file.what': 'Gövde dosyası okunamıyor',
+    'connError.body-file.hint':
+      'Dosyanın var olduğunu ve okunabildiğini kontrol edin ya da Body sekmesinde yeniden seçin',
     'connError.unknown.what': 'Bağlantı kurulamadı',
     // Store yedek metinleri, seçenek tabloları, kopya adları (Türkçe arayüz taraması)
     'common.copyName': '{name} (kopya)',
