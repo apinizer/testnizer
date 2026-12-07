@@ -138,7 +138,15 @@ export default function JwtTool() {
   async function runVerify() {
     if (!jwt) return
     setVerification({ state: 'verifying' })
-    const r = await verifyJwt(token, verifySecret, verifyAlgorithm)
+    let r: Awaited<ReturnType<typeof verifyJwt>>
+    try {
+      r = await verifyJwt(token, verifySecret, verifyAlgorithm)
+    } catch (e) {
+      // Never leave "Verifying…" on screen (#338).
+      const reason = e instanceof Error ? e.message : String(e)
+      setVerification({ state: 'error', message: t('tools.jwt.verifyFailed', { reason }) })
+      return
+    }
     if (!r.ok) {
       const message = r.keyProblem ? verifyKeyProblemText(r.keyProblem, t) : r.error
       setVerification({ state: 'error', message })

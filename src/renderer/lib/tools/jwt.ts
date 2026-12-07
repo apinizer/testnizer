@@ -66,6 +66,19 @@ export type VerifyKeyProblem =
   | { kind: 'unsupported'; label: string; command?: string }
   /** Unknown PEM label, or (label `''`) no PEM block / JWK at all. */
   | { kind: 'unrecognised'; label: string }
+  /** A JWK Set: this box takes one key, the JWKS check takes a set. */
+  | { kind: 'jwkSet' }
+  /** JSON that is not a usable JWK; `reason` is the JWK reader's message. */
+  | { kind: 'badJwk'; reason: string }
+  /** jose could not import the key for this algorithm; `reason` is jose's message. */
+  | {
+      kind: 'importFailed'
+      what: 'certificate' | 'publicKey' | 'jwk'
+      algorithm: JwtAlgorithm
+      reason: string
+    }
+  /** Anything else that threw while reading the key (never a rejected promise). */
+  | { kind: 'failed'; reason: string }
 
 export type VerifyResult =
   | { ok: true; valid: true; jwt: DecodedJwt }
@@ -106,11 +119,18 @@ async function importVerifyKey(input: string, algorithm: JwtAlgorithm): Promise<
   const text = input.trim()
   if (text.startsWith('{')) {
     const parsed = parseJwkText(text)
-    if (!parsed.ok) return { ok: false, error: parsed.error }
+    if (!parsed.ok) {
+      return {
+        ok: false,
+        error: `This JWK cannot be used: ${parsed.error}`,
+        keyProblem: { kind: 'badJwk', reason: parsed.error },
+      }
+    }
     if (parsed.value.isSet) {
       return {
         ok: false,
         error: 'This is a JWK Set — paste a single key, or use "Verify against a JWKS".',
+        keyProblem: { kind: 'jwkSet' },
       }
     }
     const jwk = parsed.value.keys[0]
@@ -128,7 +148,7 @@ async function importVerifyKey(input: string, algorithm: JwtAlgorithm): Promise<
           throw new Error('a symmetric key cannot verify this algorithm')
         return key
       },
-      'JWK',
+      'jwk',
       algorithm,
     )
   }
@@ -144,7 +164,7 @@ async function importVerifyKey(input: string, algorithm: JwtAlgorithm): Promise<
   if (detected.kind === 'publicKey') {
     return importOrExplain(
       () => importSPKI(firstPemBlock(text, detected.label), algorithm),
-      'public key',
+      'publicKey',
       algorithm,
     )
   }
@@ -172,16 +192,22 @@ async function importVerifyKey(input: string, algorithm: JwtAlgorithm): Promise<
   }
 }
 
+const KEY_NOUN = { certificate: 'certificate', publicKey: 'public key', jwk: 'JWK' } as const
+
 async function importOrExplain(
   load: () => Promise<CryptoKey>,
-  what: string,
+  what: keyof typeof KEY_NOUN,
   algorithm: JwtAlgorithm,
 ): Promise<VerifyKeyResult> {
   try {
     return { ok: true, key: await load() }
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e)
-    return { ok: false, error: `Could not use the ${what} for ${algorithm}: ${reason}` }
+    return {
+      ok: false,
+      error: `Could not use the ${KEY_NOUN[what]} for ${algorithm}: ${reason}`,
+      keyProblem: { kind: 'importFailed', what, algorithm, reason },
+    }
   }
 }
 
@@ -257,7 +283,19 @@ export async function verifyJwt(
   if (algorithm.startsWith('HS')) {
     key = new TextEncoder().encode(secret)
   } else {
-    const imported = await importVerifyKey(secret, algorithm)
+    // Pasted text reaches parsers that are not ours: whatever throws becomes a
+    // result, so the Verify button always leaves "Verifying…" (#338).
+    let imported: VerifyKeyResult
+    try {
+      imported = await importVerifyKey(secret, algorithm)
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e)
+      imported = {
+        ok: false,
+        error: `Could not read the key: ${reason}`,
+        keyProblem: { kind: 'failed', reason },
+      }
+    }
     if (!imported.ok) return imported
     key = imported.key
   }

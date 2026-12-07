@@ -496,7 +496,9 @@ export function validateJwk(input: unknown, label = 'JWK'): JwkResult<JwkSummary
   if (typeof kty !== 'string' || kty.length === 0) {
     return { ok: false, error: `${label} has no "kty" — it is not a JWK.` }
   }
-  const required = REQUIRED_MEMBERS[kty]
+  // Own properties only: `kty` is pasted text, and "__proto__" / "constructor"
+  // would otherwise find Object.prototype members and throw below (#338).
+  const required = Object.hasOwn(REQUIRED_MEMBERS, kty) ? REQUIRED_MEMBERS[kty] : undefined
   if (!required) {
     return { ok: false, error: `${label} has an unknown key type "${kty}".` }
   }
