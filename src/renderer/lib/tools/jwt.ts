@@ -3,11 +3,14 @@ import {
   decodeProtectedHeader,
   jwtVerify,
   importSPKI,
+  importX509,
+  importJWK,
   importPKCS8,
   generateKeyPair,
   exportPKCS8,
   exportSPKI,
 } from 'jose'
+import { detectPemKind, isPrivateJwk, parseJwkText } from './jwk'
 
 export type JwtAlgorithm =
   | 'HS256'
@@ -51,10 +54,136 @@ export type DecodedJwt = {
 
 export type DecodeResult = { ok: true; jwt: DecodedJwt } | { ok: false; error: string }
 
+/**
+ * Why the verify key could not be used at all (as opposed to "signature does
+ * not match"). The UI turns this into a translated message; `error` keeps the
+ * English text for everyone else.
+ */
+export type VerifyKeyProblem =
+  /** A private key / private JWK — verification takes the public half. */
+  | { kind: 'privateKey' }
+  /** A PEM label Web Crypto cannot read (e.g. PKCS#1 `RSA PUBLIC KEY`). */
+  | { kind: 'unsupported'; label: string; command?: string }
+  /** Unknown PEM label, or (label `''`) no PEM block / JWK at all. */
+  | { kind: 'unrecognised'; label: string }
+
 export type VerifyResult =
   | { ok: true; valid: true; jwt: DecodedJwt }
   | { ok: true; valid: false; jwt: DecodedJwt; reason: string }
-  | { ok: false; error: string }
+  | { ok: false; error: string; keyProblem?: VerifyKeyProblem }
+
+const ACCEPTED_VERIFY_KEYS =
+  'Accepted: an X.509 certificate (BEGIN CERTIFICATE), an SPKI public key (BEGIN PUBLIC KEY) or a public JWK.'
+
+type VerifyKeyResult =
+  | { ok: true; key: CryptoKey }
+  | { ok: false; error: string; keyProblem?: VerifyKeyProblem }
+
+/**
+ * The first `-----BEGIN <label>----- … -----END <label>-----` block. jose wants
+ * the string to START with the BEGIN line and reads one block only, so text
+ * before it (`openssl x509 -text`, PKCS#12 "Bag Attributes") and the rest of a
+ * certificate chain (leaf first) are cut off here.
+ */
+function firstPemBlock(text: string, label: string): string {
+  const begin = `-----BEGIN ${label}-----`
+  const end = `-----END ${label}-----`
+  const from = text.indexOf(begin)
+  const to = text.indexOf(end, from)
+  return from >= 0 && to > from ? text.slice(from, to + end.length) : text
+}
+
+/**
+ * The public key for an asymmetric verify (#338): an X.509 certificate, an SPKI
+ * public key or a public JWK. The PEM label is read with the JWK tool's
+ * `detectPemKind` — one PEM classifier for the Tools panel.
+ *
+ * The certificate is used only as a carrier of its public key: its validity
+ * window, issuer and key usage are not checked (jose's `importX509` reads just
+ * the SubjectPublicKeyInfo), which is what a JWT signature check needs.
+ */
+async function importVerifyKey(input: string, algorithm: JwtAlgorithm): Promise<VerifyKeyResult> {
+  const text = input.trim()
+  if (text.startsWith('{')) {
+    const parsed = parseJwkText(text)
+    if (!parsed.ok) return { ok: false, error: parsed.error }
+    if (parsed.value.isSet) {
+      return {
+        ok: false,
+        error: 'This is a JWK Set — paste a single key, or use "Verify against a JWKS".',
+      }
+    }
+    const jwk = parsed.value.keys[0]
+    if (isPrivateJwk(jwk)) {
+      return {
+        ok: false,
+        error: `This is a private key — paste the public key. ${ACCEPTED_VERIFY_KEYS}`,
+        keyProblem: { kind: 'privateKey' },
+      }
+    }
+    return importOrExplain(
+      async () => {
+        const key = await importJWK(jwk, algorithm)
+        if (key instanceof Uint8Array)
+          throw new Error('a symmetric key cannot verify this algorithm')
+        return key
+      },
+      'JWK',
+      algorithm,
+    )
+  }
+
+  const detected = detectPemKind(text)
+  if (detected.kind === 'certificate') {
+    return importOrExplain(
+      () => importX509(firstPemBlock(text, detected.label), algorithm),
+      'certificate',
+      algorithm,
+    )
+  }
+  if (detected.kind === 'publicKey') {
+    return importOrExplain(
+      () => importSPKI(firstPemBlock(text, detected.label), algorithm),
+      'public key',
+      algorithm,
+    )
+  }
+  if (detected.kind === 'privateKey' || detected.label.includes('PRIVATE KEY')) {
+    return {
+      ok: false,
+      error: `"${detected.label}" is a private key — paste the public key or the certificate. ${ACCEPTED_VERIFY_KEYS}`,
+      keyProblem: { kind: 'privateKey' },
+    }
+  }
+  if (detected.kind === 'unsupported') {
+    return {
+      ok: false,
+      error:
+        `"${detected.label}" is not supported. ${ACCEPTED_VERIFY_KEYS} ${detected.hint ?? ''}`.trim(),
+      keyProblem: { kind: 'unsupported', label: detected.label, command: detected.command },
+    }
+  }
+  return {
+    ok: false,
+    error: detected.label
+      ? `Unsupported PEM label "${detected.label}". ${ACCEPTED_VERIFY_KEYS}`
+      : `That is not a PEM block or a JWK. ${ACCEPTED_VERIFY_KEYS}`,
+    keyProblem: { kind: 'unrecognised', label: detected.label },
+  }
+}
+
+async function importOrExplain(
+  load: () => Promise<CryptoKey>,
+  what: string,
+  algorithm: JwtAlgorithm,
+): Promise<VerifyKeyResult> {
+  try {
+    return { ok: true, key: await load() }
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e)
+    return { ok: false, error: `Could not use the ${what} for ${algorithm}: ${reason}` }
+  }
+}
 
 /**
  * Decode a JWT without verifying the signature.
@@ -92,7 +221,9 @@ export function decodeJwt(token: string): DecodeResult {
 /**
  * Verify a JWT signature.
  * For HMAC algos (HS256/384/512), `secret` is a UTF-8 string.
- * For RSA/EC/EdDSA, `secret` is a PEM-encoded SPKI public key.
+ * For RSA/EC/EdDSA, `secret` is a PEM X.509 certificate, a PEM SPKI public key
+ * or a public JWK (#338); a key that cannot be used returns `ok:false` with a
+ * `keyProblem`, never "signature invalid".
  */
 export async function verifyJwt(
   token: string,
@@ -122,13 +253,15 @@ export async function verifyJwt(
     return { ok: true, valid: true, jwt: decoded.jwt }
   }
 
+  let key: Uint8Array | CryptoKey
+  if (algorithm.startsWith('HS')) {
+    key = new TextEncoder().encode(secret)
+  } else {
+    const imported = await importVerifyKey(secret, algorithm)
+    if (!imported.ok) return imported
+    key = imported.key
+  }
   try {
-    let key: Uint8Array | CryptoKey
-    if (algorithm.startsWith('HS')) {
-      key = new TextEncoder().encode(secret)
-    } else {
-      key = await importSPKI(secret, algorithm)
-    }
     await jwtVerify(token, key, { algorithms: [algorithm] })
     return { ok: true, valid: true, jwt: decoded.jwt }
   } catch (e) {
