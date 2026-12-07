@@ -197,6 +197,12 @@ interface OpenApiRoundtripMeta {
   /** Security scheme name(s) referenced from operation-level `security[]`. */
   securitySchemeNames?: string[]
   /**
+   * Referenced schemes the request's auth cannot carry — an API key in a
+   * cookie (issue #336) — by name, so the export writes them back as they were
+   * instead of guessing.
+   */
+  keptSecuritySchemes?: Record<string, OpenApiSecurityScheme>
+  /**
    * Parameter metadata keyed by `${in}:${name}`. Captures `required` and
    * `schema.type` so the exporter doesn't blanket-default every param to
    * `required:false, type:'string'`.
@@ -926,6 +932,12 @@ function mapOpenApiSecurityToAuth(
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v)
 
+/** `scheme` when it is an API key sent in a cookie (no app auth carries it), else undefined. */
+function cookieApiKeyScheme(scheme: unknown): OpenApiSecurityScheme | undefined {
+  if (!isRecord(scheme) || scheme.type !== 'apiKey' || scheme.in !== 'cookie') return undefined
+  return { type: 'apiKey', in: 'cookie', name: textOf(scheme.name) }
+}
+
 /** A value from a file, when it has to be text. */
 const textOf = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback)
 
@@ -1258,6 +1270,16 @@ async function importOpenApi(
             }
           }
         }
+        // …and the ones the auth cannot carry, verbatim (issue #336).
+        const keptSecuritySchemes = Object.fromEntries(
+          securitySchemeNames.flatMap((name) => {
+            const kept =
+              isRecord(schemes) && Object.hasOwn(schemes, name)
+                ? cookieApiKeyScheme(schemes[name])
+                : undefined
+            return kept ? [[name, kept] as const] : []
+          }),
+        )
 
         // Build round-trip metadata for the exporter. Stored under a dedicated
         // `openApi` namespace so other importers (Postman, Insomnia, …) don't
@@ -1298,6 +1320,8 @@ async function importOpenApi(
           tags: operationTags.length > 0 ? operationTags : undefined,
           operationId: isText(operation.operationId) ? operation.operationId : undefined,
           securitySchemeNames: securitySchemeNames.length > 0 ? securitySchemeNames : undefined,
+          keptSecuritySchemes:
+            Object.keys(keptSecuritySchemes).length > 0 ? keptSecuritySchemes : undefined,
           parameters: Object.keys(paramMeta).length > 0 ? paramMeta : undefined,
           requestBodyContent:
             Object.keys(requestBodyContent).length > 0 ? requestBodyContent : undefined,
@@ -1771,18 +1795,28 @@ export function buildOpenApiProjectExport(projectId: string): CollectionExportRe
       const synth = authToOpenApiScheme(
         storedAuth as { type?: string; apiKey?: { key?: string; in?: string } } | undefined,
       )
+      const kept = openApiMeta.keptSecuritySchemes
+      let synthUsed = false
       for (const name of openApiMeta.securitySchemeNames) {
+        // A scheme the auth could not carry (a cookie API key) goes back as it
+        // was; otherwise the live auth shape under the original name, so apiKey
+        // header names etc. round-trip. Neither: this request sends no such
+        // credential — no requirement, never a made-up bearer (issue #336).
+        const keptScheme = cookieApiKeyScheme(
+          isRecord(kept) && Object.hasOwn(kept, name) ? kept[name] : undefined,
+        )
+        const scheme = keptScheme ?? synth?.scheme
+        if (!scheme) continue
+        if (!keptScheme) synthUsed = true
         opSec.push({ [name]: [] })
-        // Re-register the scheme using the live auth shape when available so
-        // apiKey header names etc. round-trip. If `authToOpenApiScheme`
-        // returns a different default name, prefer the original.
-        if (synth && !securitySchemes[name]) {
-          securitySchemes[name] = synth.scheme
-        } else if (!securitySchemes[name]) {
-          securitySchemes[name] = { type: 'http', scheme: 'bearer' }
-        }
+        if (!securitySchemes[name]) securitySchemes[name] = scheme
       }
-      operation.security = opSec
+      // An auth set after import that no original name took: its own entry.
+      if (synth && !synthUsed) {
+        securitySchemes[synth.name] ??= synth.scheme
+        opSec.push({ [synth.name]: [] })
+      }
+      if (opSec.length > 0) operation.security = opSec
     } else {
       const synth = authToOpenApiScheme(
         storedAuth as { type?: string; apiKey?: { key?: string; in?: string } } | undefined,

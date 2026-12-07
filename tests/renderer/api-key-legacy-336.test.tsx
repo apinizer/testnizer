@@ -15,6 +15,7 @@ import { useWorkspaceStore } from '../../src/renderer/stores/workspace.store'
 import { useEnvironmentStore } from '../../src/renderer/stores/environment.store'
 import { useGeneratedCode } from '../../src/renderer/components/shared/use-generated-code'
 import AuthTab from '../../src/renderer/components/request/AuthTab'
+import { saveActiveRequestInPlace } from '../../src/renderer/lib/save-active-request'
 import type { AuthConfig, Tab } from '../../src/renderer/types'
 
 void React
@@ -110,5 +111,59 @@ describe("issue #336 — an old `'apiKey'` row opens and sends as API Key", () =
     openLegacyRow('user-entered-key')
     const { result } = renderHook(() => useGeneratedCode('curl', true))
     await waitFor(() => expect(result.current.code).toContain('X-API-Key: user-entered-key'))
+  })
+})
+
+describe("issue #336 — Ctrl+S on an old `'apiKey'` row writes `'api-key'`", () => {
+  const stored: Array<Record<string, unknown>> = []
+
+  beforeEach(() => {
+    stored.length = 0
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+    api.endpoint = {
+      get: vi.fn(async () => ok({ id: 'ep1', folder_id: null })),
+      update: vi.fn(async (_id: string, patch: Record<string, unknown>) => {
+        stored.push(patch)
+        return ok(true)
+      }),
+    }
+    api.savedRequest = {
+      get: vi.fn(async () => ok({ id: 'sr1', folder_id: null })),
+      update: vi.fn(async (_id: string, patch: Record<string, unknown>) => {
+        stored.push(patch)
+        return ok(true)
+      }),
+    }
+    useWorkspaceStore.setState({ refreshTree: async () => {} } as never)
+  })
+
+  it('endpoint: the auth is saved as API Key without being touched', async () => {
+    openLegacyRow('')
+    expect(await saveActiveRequestInPlace()).toMatchObject({ success: true })
+    const schema = JSON.parse(String(stored[0].request_schema)) as { auth: unknown }
+    expect(schema.auth).toEqual({
+      type: 'api-key',
+      apiKey: { key: 'X-API-Key', value: '', in: 'header' },
+    })
+  })
+
+  it('saved request: the auth column is saved as API Key', async () => {
+    useTabsStore.setState({
+      tabs: [
+        {
+          id: 't1',
+          name: 'Headers',
+          protocol: 'http',
+          method: 'GET',
+          url: 'https://httpbin.org/headers',
+          isDirty: false,
+          savedRequestId: 'sr1',
+        } as Tab,
+      ],
+      activeTabId: 't1',
+    })
+    openLegacyRow('')
+    expect(await saveActiveRequestInPlace()).toMatchObject({ success: true })
+    expect(JSON.parse(String(stored[0].auth))).toMatchObject({ type: 'api-key' })
   })
 })
