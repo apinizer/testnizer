@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest'
 import { Cookie } from 'tough-cookie'
 import {
   buildCurlArgs,
+  cookiesSentByCurl,
+  describeCurlExit,
   netscapeCookieFile,
   parseCurlHeaders,
   shouldUseCurlSidecar,
@@ -373,5 +375,114 @@ describe('curl-shim — netscapeCookieFile (issue #333)', () => {
     tab.domain = 'api.test'
     tab.value = 'a\tb'
     expect(netscapeCookieFile([expired, tab])).toBe('')
+  })
+})
+
+/*
+ * Review 345-2, round 2: what each request sent as Cookie comes from curl's
+ * own `-v` trace, written as the request went out — not from the jar after the
+ * response, by when a cookie may have expired.
+ */
+describe('curl-shim — cookiesSentByCurl', () => {
+  const H1_REDIRECT = [
+    '*   Trying 127.0.0.1:61712...',
+    '> GET /login HTTP/1.1',
+    '> Host: 127.0.0.1:61712',
+    '> Cookie: user=U1',
+    '> ',
+    '< HTTP/1.1 302 Found',
+    '* Added cookie sid="CANARY" for domain 127.0.0.1, path /, expire 1796650990',
+    '< Set-Cookie: sid=CANARY; Path=/',
+    '< ',
+    '> GET /echo HTTP/1.1',
+    '> Host: 127.0.0.1:61712',
+    '> Cookie: sid=CANARY',
+    '> Cookie: user=U1',
+    '> ',
+    '< HTTP/1.1 200 OK',
+  ].join('\r\n')
+
+  it('one entry per request, oldest first; several Cookie lines joined as the server reads them', () => {
+    expect(cookiesSentByCurl(H1_REDIRECT)).toEqual(['user=U1', 'sid=CANARY; user=U1'])
+  })
+
+  it('a request that sent no Cookie is an empty entry (keeps the final request last)', () => {
+    const trace = [
+      '> GET /a HTTP/1.1',
+      '> Cookie: a=1',
+      '>',
+      '> GET /b HTTP/1.1',
+      '> Host: x',
+      '>',
+    ].join('\n')
+    expect(cookiesSentByCurl(trace)).toEqual(['a=1', ''])
+  })
+
+  it('HTTP/2: the header block, not the [HTTP/2] info lines; any header-name case', () => {
+    const trace = [
+      '* [HTTP/2] [1] [cookie: sid=H2]',
+      '> GET / HTTP/2',
+      '> Host: example.test',
+      '> cookie: sid=H2',
+      '> ',
+    ].join('\n')
+    expect(cookiesSentByCurl(trace)).toEqual(['sid=H2'])
+  })
+
+  it('a proxy CONNECT block is the tunnel, not a request', () => {
+    const trace = [
+      '> CONNECT example.test:443 HTTP/1.1',
+      '> Proxy-Authorization: Basic dTpw',
+      '> ',
+      '> GET / HTTP/1.1',
+      '> Cookie: sid=T',
+      '> ',
+    ].join('\n')
+    expect(cookiesSentByCurl(trace)).toEqual(['sid=T'])
+  })
+
+  it('a block the trace cuts off (abort mid-request) still counts', () => {
+    expect(cookiesSentByCurl('> GET / HTTP/1.1\n> Cookie: sid=CUT')).toEqual(['sid=CUT'])
+  })
+
+  it('null when curl reported no request (failed before sending, no trace)', () => {
+    expect(cookiesSentByCurl('')).toBeNull()
+    expect(
+      cookiesSentByCurl(
+        '*   Trying 127.0.0.1:1...\n* Closing connection\ncurl: (7) Failed to connect to 127.0.0.1 port 1',
+      ),
+    ).toBeNull()
+  })
+})
+
+/*
+ * The `-v` trace puts request headers (Authorization, cookies) on stderr. The
+ * error text quotes stderr's last line — it must never be a trace line.
+ */
+describe('curl-shim — describeCurlExit never quotes the -v trace', () => {
+  it("keeps curl's own error line when trace lines follow it or precede it", () => {
+    const stderr = [
+      '*   Trying 127.0.0.1:1...',
+      '* Closing connection',
+      "curl: (7) Failed to connect to 127.0.0.1 port 1 after 0 ms: Couldn't connect to server",
+      '',
+    ].join('\n')
+    expect(describeCurlExit(7, stderr)).toBe(
+      "Connection refused — curl: (7) Failed to connect to 127.0.0.1 port 1 after 0 ms: Couldn't connect to server",
+    )
+  })
+
+  it('an abort mid-request (only trace on stderr): no header, no cookie in the error', () => {
+    const stderr = [
+      '> GET /slow HTTP/1.1',
+      '> Authorization: Basic c2VjcmV0OnBhc3M=',
+      '> Cookie: sid=CANARY-ABORT',
+      '> ',
+      '{ [5 bytes data]',
+      '* Added cookie sid="CANARY-ABORT" for domain x',
+    ].join('\r\n')
+    const text = describeCurlExit(null, stderr)
+    expect(text).not.toMatch(/CANARY-ABORT|c2VjcmV0|Authorization/)
+    expect(text).toBe('curl exited with status null')
   })
 })

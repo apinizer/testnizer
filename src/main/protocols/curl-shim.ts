@@ -281,6 +281,10 @@ export function buildCurlArgs(input: {
     input.bodyOutputPath, // dump response body
     '--no-buffer',
     '--no-progress-meter',
+    // The trace on stderr is how the record learns which Cookie each request
+    // REALLY sent (`cookiesSentByCurl`). It holds request headers: it stays in
+    // memory, and `describeCurlExit` never quotes a trace line.
+    '-v',
     '--max-time',
     String(Math.max(1, Math.round(input.timeoutMs / 1000))),
   ]
@@ -522,24 +526,31 @@ function parseLeg(leg: string): CurlLeg {
  * answered at the same URL).
  *
  * Also returns what each leg SENT as Cookie, for the record and the scrubbers
- * (review 345-2): curl's engine sends the jar's cookies for the leg's URL as
- * they stood before that leg's own Set-Cookie, and the user's `-H Cookie` only
- * on legs at the first request's origin (curl ≥ 7.83, CVE-2022-27776). With no
- * leg at all (the request failed before an answer) the first request's.
+ * (review 345-2). `sentByCurl` is curl's own report of it (`cookiesSentByCurl`,
+ * fixed as each request went out) and wins whenever curl gave one. Without it
+ * — curl reported no request (failed before sending, a build without verbose
+ * output) — the Cookie is worked out from the jar as it stood before each
+ * leg's own Set-Cookie, plus the user's `-H Cookie` only on legs at the first
+ * request's origin (curl ≥ 7.83, CVE-2022-27776); with no leg at all, the
+ * first request's. That reconstruction runs AFTER curl finished, so a cookie
+ * that expired meanwhile is missing from it (review 345-2, round 2) — which is
+ * why it is only the fallback.
  */
 async function storeLegCookies(
   legs: CurlLeg[],
   startUrl: string,
   projectId: string | null | undefined,
-  userCookie?: string,
+  userCookie: string | undefined,
+  sentByCurl: string[] | null,
 ): Promise<{ finalUrl: string; sentCookies: string[]; finalCookie: string }> {
   const startOrigin = originOf(startUrl)
-  const sentCookies: string[] = []
+  const reconstructed: string[] = []
   const sentTo = async (legUrl: string): Promise<string> => {
+    if (sentByCurl) return ''
     const user = userCookie && originOf(legUrl) === startOrigin ? userCookie : undefined
     // curl writes its engine's Cookie line before the custom one: that order.
     const cookie = [await getJarCookieHeader(legUrl, projectId), user].filter(Boolean).join('; ')
-    if (cookie) sentCookies.push(cookie)
+    if (cookie) reconstructed.push(cookie)
     return cookie
   }
   let legUrl = startUrl
@@ -558,7 +569,53 @@ async function storeLegCookies(
       }
     }
   }
-  return { finalUrl: legUrl, sentCookies: [...new Set(sentCookies)], finalCookie }
+  if (sentByCurl) {
+    return {
+      finalUrl: legUrl,
+      sentCookies: [...new Set(sentByCurl.filter(Boolean))],
+      finalCookie: sentByCurl[sentByCurl.length - 1] ?? '',
+    }
+  }
+  return { finalUrl: legUrl, sentCookies: [...new Set(reconstructed)], finalCookie }
+}
+
+/**
+ * The Cookie header of every request curl sent, oldest first, from its `-v`
+ * trace on stderr — written by curl as each request went out, so it is what
+ * really went on the wire whatever the jar holds by the time the response
+ * ends (review 345-2, round 2: a cookie that expired before the answer).
+ *
+ * curl's documented `-v` prefixes: '>' = header data curl sent, '<' = header
+ * data received, '*' = info. A request's block opens with its request line and
+ * ends with a bare '>'. Several Cookie lines in one request (the engine's, then
+ * the user's `-H Cookie`) are joined with "; ", as the server reads them. A
+ * proxy CONNECT block is the tunnel, not a request. A block the trace cuts off
+ * (an abort mid-request) still counts. `null` when curl reported no request.
+ */
+export function cookiesSentByCurl(stderr: string): string[] | null {
+  const sent: string[] = []
+  let block: { cookies: string[]; tunnel: boolean } | null = null
+  const close = (): void => {
+    if (block && !block.tunnel) sent.push(block.cookies.join('; '))
+    block = null
+  }
+  for (const raw of stderr.split('\n')) {
+    const line = raw.replace(/\r$/, '')
+    if (line !== '>' && !line.startsWith('> ')) continue
+    const text = line.slice(2).trim()
+    if (!block) {
+      block = { cookies: [], tunnel: /^CONNECT\s/i.test(text) }
+      continue
+    }
+    if (!text) {
+      close()
+      continue
+    }
+    const cookie = /^cookie:\s*(.*)$/i.exec(text)
+    if (cookie && cookie[1]) block.cookies.push(cookie[1])
+  }
+  close()
+  return sent.length > 0 ? sent : null
 }
 
 /**
@@ -655,9 +712,21 @@ function spawnCurl(
  * the most common ones with clearer text so users see "Connection refused"
  * rather than "exit 7".
  */
-function describeCurlExit(code: number | null, stderr: string): string {
+/**
+ * A `-v` trace line: '*' info, '>' / '<' header data sent / received, '{' / '}'
+ * body data notes. They carry request headers — credentials, cookies — so the
+ * error text is never taken from one.
+ */
+const CURL_TRACE_LINE = /^[*<>{}](\s|$)/
+
+export function describeCurlExit(code: number | null, stderr: string): string {
   if (code === 0) return ''
-  const tail = stderr.trim().split('\n').pop() ?? ''
+  const tail =
+    stderr
+      .split('\n')
+      .map((l) => l.replace(/\r$/, '').trim())
+      .filter((l) => l && !CURL_TRACE_LINE.test(l))
+      .pop() ?? ''
   const friendly = (msg: string): string => (tail ? `${msg} — ${tail}` : msg)
   switch (code) {
     case 6:
@@ -934,7 +1003,9 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
     // ── Run curl ─────────────────────────────────────────────
     const { stdout, stderr, exitCode } = await spawnCurl(args, stdinBody, options.signal, tempDir)
 
-    // The user's own Cookie header (-H), for the record of what each leg sent.
+    // What each request sent as Cookie, as curl reported it while sending; the
+    // user's own Cookie header (-H) for the fallback when it reported nothing.
+    const sentByCurl = cookiesSentByCurl(stderr)
     const userCookieKey = findHeaderKey(headers, 'Cookie')
     const userCookie = userCookieKey ? headers[userCookieKey] : undefined
 
@@ -946,6 +1017,7 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
         url.toString(),
         options.projectId,
         userCookie,
+        sentByCurl,
       )
       return {
         requestId,
@@ -988,7 +1060,13 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
     // Push every leg's cookies into the jar, each against the URL that set
     // it, so subsequent requests inherit them (issue #333: only the final
     // leg's were stored, and against the FIRST url).
-    const sent = await storeLegCookies(parsed.legs, url.toString(), options.projectId, userCookie)
+    const sent = await storeLegCookies(
+      parsed.legs,
+      url.toString(),
+      options.projectId,
+      userCookie,
+      sentByCurl,
+    )
 
     const cookies: CurlResponseCookie[] = parsed.setCookieHeaders.map((sc) => {
       const parts = sc.split(';').map((p) => p.trim())
