@@ -8,12 +8,8 @@ import { useWorkspaceStore } from '../stores/workspace.store'
 import { isMac } from './platform'
 import { makeTabId } from './utils'
 import { defaultRequestTabName } from './endpoint-name'
-import { isRequestLikeTab } from './mark-dirty'
-import { saveActiveRequestInPlace } from './save-active-request'
+import { saveActiveTab } from './save-active-tab'
 import { runActiveRequest } from './run-active-request'
-import { toast } from './toast'
-import { t } from './i18n'
-import { requestMockMcpSave } from './mock-mcp-save-request'
 import { adjacentTabChord, isToggleConsoleChord } from './shortcut-chords'
 import { activateAdjacentTab } from './tab-cycle'
 
@@ -102,75 +98,9 @@ export function useKeyboardShortcuts(): void {
           ctrl: true,
           description: 'Save endpoint',
           action: () => {
-            // Industry-standard Cmd/Ctrl+S = save the active request (Postman,
-            // Insomnia, Apidog all do this). Falls back to the project export
-            // modal only when there is no editable request tab — e.g. when a
-            // Tools tab is active, or no tab at all. Cmd+Shift+S is the
-            // dedicated "Save project" chord (see the entry below).
-            const ui = useUIStore.getState()
-            const tabs = useTabsStore.getState()
-            const active = tabs.tabs.find((t) => t.id === tabs.activeTabId)
-            // A tab is a request tab if (a) it carries one of the resource ids
-            // — endpoint / saved request / test suite item — or (b) its
-            // protocol is a regular request protocol. Without the id-based
-            // check, freshly-opened "New Request" tabs whose protocol field
-            // hadn't propagated yet fell through to the project-save branch
-            // (v1.3.1 M8). The predicate is shared with the dirty-dot logic
-            // (`mark-dirty.ts`, issue #101) so Ctrl+S routing and the unsaved
-            // indicator can never disagree about what counts as a request tab.
-            // A saved-example tab is read-only: nothing to save, and the
-            // project-export modal would be a non-sequitur here.
-            if (active?.protocol === 'example') return
-            // Non-request tabs that own their data never open a Save dialog
-            // (issue #210 follow-up). With focus inside the Mock MCP editor
-            // its own handler saves and stops the event; with focus outside
-            // (tab strip, tree) the chord lands here and is handed to that
-            // editor's save — blank-default warning included. The HTTP mock
-            // editor saves each field on blur and the Runner has nothing to
-            // save, so for them the chord is simply swallowed.
-            if (active?.protocol === 'mockMcpServer') {
-              if (active.mockMcpServerId) requestMockMcpSave(active.mockMcpServerId)
-              return
-            }
-            if (active?.protocol === 'mockServer' || active?.protocol === 'runner') return
-            const isRequestTab = !!active && isRequestLikeTab(active)
-            if (!isRequestTab) {
-              ui.setShowSaveModal(true)
-              return
-            }
-            // Already-persisted rows (endpoint / saved_request / test_suite_item)
-            // skip the folder-picker modal and write straight back to their row.
-            // Without this branch a Ctrl+S on a Test Suite item opened a
-            // modal that listed the APIs folder tree (wrong tree!) and on
-            // submit silently created a duplicate APIs request (v1.4.4
-            // §5.2). `endpointId` was previously missing here, so Ctrl+S on an
-            // open endpoint popped the Save As modal while the Save button next
-            // to Send saved silently — the two diverged (issue #41). For new
-            // tabs (no row yet) fall through to the modal.
-            if (active && (active.endpointId || active.savedRequestId || active.testSuiteItemId)) {
-              void saveActiveRequestInPlace().then((result) => {
-                if (result.notApplicable) {
-                  // The tab's row was deleted (issue #269): it is unbound and
-                  // still dirty — say why the Save dialog opened.
-                  if (result.orphaned) toast.info(t('toast.requestOrphaned'))
-                  ui.setShowEndpointSaveModal(true)
-                  return
-                }
-                if (!result.success) {
-                  toast.error(result.error || t('toast.saveFailed'))
-                  return
-                }
-                // Confirm the save (issue #212) — every protocol goes through
-                // this one call site. Not inside `saveActiveRequestInPlace`:
-                // the UrlBar Save button shows its own inline confirmation
-                // and the close / run dialogs need no message.
-                toast.success(t('toast.requestSaved'))
-              })
-              return
-            }
-            // Unbound because its row was deleted from the sidebar (issue #269).
-            if (active?.orphaned) toast.info(t('toast.requestOrphaned'))
-            ui.setShowEndpointSaveModal(true)
+            // One decision for the chord, the palette's "Save endpoint",
+            // File → Save and the URL bar's Save button (issue #331).
+            void saveActiveTab()
           },
         },
         {

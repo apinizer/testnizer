@@ -37,6 +37,7 @@ import { useTabsStore } from '../stores/tabs.store'
 import { useUIStore } from '../stores/ui.store'
 import { openOrReuseRunnerTab } from './open-runner-tab'
 import { runActiveRequest } from './run-active-request'
+import { saveActiveTab } from './save-active-tab'
 import { useEnvironmentStore } from '../stores/environment.store'
 import {
   formatShortcut,
@@ -178,7 +179,9 @@ export function useCommandActions(): CommandAction[] {
       group: 'request',
       icon: Save,
       keywords: ['save', 'endpoint', 'request'],
-      run: () => useUIStore.getState().setShowEndpointSaveModal(true),
+      // Same decision as Ctrl/Cmd+S (issue #331): a saved request or Test
+      // Suite item saves in place; only an unsaved tab opens the Save dialog.
+      run: () => saveActiveTab(),
     })
     actions.push({
       id: 'project.save',

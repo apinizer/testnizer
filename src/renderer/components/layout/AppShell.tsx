@@ -32,6 +32,7 @@ import { useWorkspaceStore } from '../../stores/workspace.store'
 import { useAuthStore } from '../../stores/auth.store'
 import { useTabsStore } from '../../stores/tabs.store'
 import { useKeyboardShortcuts } from '../../lib/keyboard-shortcuts'
+import { saveActiveTab } from '../../lib/save-active-tab'
 import { makeTabId } from '../../lib/utils'
 import { defaultRequestTabName } from '../../lib/endpoint-name'
 import { toast } from '../../lib/toast'
@@ -82,7 +83,6 @@ export default function AppShell() {
   const setShowCommandPalette = useUIStore((s) => s.setShowCommandPalette)
   const setShowImportModal = useUIStore((s) => s.setShowImportModal)
   const setShowSettingsModal = useUIStore((s) => s.setShowSettingsModal)
-  const setShowSaveModal = useUIStore((s) => s.setShowSaveModal)
   const activeProjectId = useWorkspaceStore((s) => s.activeProjectId)
   const initialized = useWorkspaceStore((s) => s.initialized)
   const initialize = useWorkspaceStore((s) => s.initialize)
@@ -112,7 +112,10 @@ export default function AppShell() {
           setShowSettingsModal(true)
           break
         case 'menu:save':
-          setShowSaveModal(true)
+          // File → Save carries the Cmd/Ctrl+S label, so it is the chord's own
+          // action (issue #331): a saved request saves in place, an unsaved one
+          // opens the Save dialog, a non-request tab the project Save dialog.
+          void saveActiveTab()
           break
         case 'menu:newTab': {
           // Previously dispatched a `testnizer:newTab` custom event with
@@ -158,7 +161,7 @@ export default function AppShell() {
     return () => {
       unsub?.()
     }
-  }, [setShowImportModal, setShowSettingsModal, setShowSaveModal])
+  }, [setShowImportModal, setShowSettingsModal])
 
   // Check auth session on mount
   useEffect(() => {
