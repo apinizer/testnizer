@@ -19,7 +19,7 @@ import {
   type CredentialSpec,
   type WithheldState,
 } from '../lib/credential-withhold'
-import { urlCredentialText } from '../lib/credential-text'
+import { scrubUrlCredentials, urlCredentialText } from '../lib/credential-text'
 import { useTabsStore } from './tabs.store'
 import { useEnvironmentStore } from './environment.store'
 import { useWorkspaceStore } from './workspace.store'
@@ -264,7 +264,40 @@ export const SOAP_CREDENTIALS: CredentialSpec = {
 function persistableSoap(st: TabSoapState): TabSoapState {
   const wsSecurity = stripWsSecuritySecrets(st.wsSecurity)
   const stripped = wsSecurity === st.wsSecurity ? st : { ...st, wsSecurity }
-  return idleSoap(withholdCredentials(stripped, SOAP_CREDENTIALS))
+  const parsedWsdl = storableWsdl(stripped.parsedWsdl)
+  const clean = parsedWsdl === stripped.parsedWsdl ? stripped : { ...stripped, parsedWsdl }
+  return idleSoap(withholdCredentials(clean, SOAP_CREDENTIALS))
+}
+
+/**
+ * The parsed WSDL as stored (review of issue #330). It repeats the endpoint
+ * URL — on every port (`soap:address`) and at its root — and the WSDL rebuilt
+ * from a saved row repeats the root `endpointUrl` the same way, `user:pass@`
+ * included. The root `endpointUrl` is the one copy the spec withholds and the
+ * row reload fills before Send; Send falls back to it when the selected port
+ * has no URL (`soapSendTarget`). So a nested URL holding a literal credential
+ * is not stored at all, and neither is the WSDL text (it holds the same
+ * address; nothing in the renderer reads it). Same object when nothing changes.
+ */
+function storableWsdl(wsdl: WsdlParseResult | null): WsdlParseResult | null {
+  if (!wsdl) return wsdl
+  const url = (u: string): string => (u && scrubUrlCredentials(u) !== u ? '' : u)
+  let changed = wsdl.rawWsdl !== ''
+  const services = wsdl.services.map((svc) => {
+    let svcChanged = false
+    const ports = svc.ports.map((port) => {
+      const endpointUrl = url(port.endpointUrl)
+      if (endpointUrl === port.endpointUrl) return port
+      svcChanged = true
+      return { ...port, endpointUrl }
+    })
+    if (!svcChanged) return svc
+    changed = true
+    return { ...svc, ports }
+  })
+  const endpointUrl = url(wsdl.endpointUrl)
+  if (endpointUrl !== wsdl.endpointUrl) changed = true
+  return changed ? { ...wsdl, services, endpointUrl, rawWsdl: '' } : wsdl
 }
 
 /** What is stored and what Duplicate Tab copies: the slice without a parse in flight. */
