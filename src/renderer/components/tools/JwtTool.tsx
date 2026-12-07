@@ -26,6 +26,7 @@ import { useInvalidateOn } from '../../lib/use-stale-guard'
 import ClaimsEditor from './jwt/ClaimsEditor'
 import JwksVerifyPanel from './jwt/JwksVerifyPanel'
 import JweBody from './jwt/JweBody'
+import { verifyKeyProblemText } from './jwt/verify-key-text'
 import {
   Badge,
   ClearButton,
@@ -137,9 +138,19 @@ export default function JwtTool() {
   async function runVerify() {
     if (!jwt) return
     setVerification({ state: 'verifying' })
-    const r = await verifyJwt(token, verifySecret, verifyAlgorithm)
-    if (!r.ok) setVerification({ state: 'error', message: r.error })
-    else if (r.valid) setVerification({ state: 'valid' })
+    let r: Awaited<ReturnType<typeof verifyJwt>>
+    try {
+      r = await verifyJwt(token, verifySecret, verifyAlgorithm)
+    } catch (e) {
+      // Never leave "Verifying…" on screen (#338).
+      const reason = e instanceof Error ? e.message : String(e)
+      setVerification({ state: 'error', message: t('tools.jwt.verifyFailed', { reason }) })
+      return
+    }
+    if (!r.ok) {
+      const message = r.keyProblem ? verifyKeyProblemText(r.keyProblem, t) : r.error
+      setVerification({ state: 'error', message })
+    } else if (r.valid) setVerification({ state: 'valid' })
     else setVerification({ state: 'invalid', reason: r.reason })
   }
 
@@ -417,6 +428,7 @@ function DecoderBody(props: {
   const asymmetric = isAsymmetric(verifyAlgorithm)
   const algorithmId = useId()
   const secretId = useId()
+  const keyHintId = useId()
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -551,6 +563,7 @@ function DecoderBody(props: {
 
               <label
                 htmlFor={secretId}
+                data-testid="jwt-verify-key-label"
                 className="mb-1 block text-xs"
                 style={{ color: 'var(--muted)' }}
               >
@@ -558,6 +571,8 @@ function DecoderBody(props: {
               </label>
               <textarea
                 id={secretId}
+                data-testid="jwt-verify-key"
+                aria-describedby={asymmetric ? keyHintId : undefined}
                 value={verifySecret}
                 onChange={(e) => setVerifySecret(e.target.value)}
                 rows={asymmetric ? 6 : 2}
@@ -573,6 +588,15 @@ function DecoderBody(props: {
                   color: 'var(--text)',
                 }}
               />
+              {asymmetric ? (
+                <p
+                  id={keyHintId}
+                  data-testid="jwt-verify-key-hint"
+                  className="mt-1 text-xs text-[var(--muted)]"
+                >
+                  {t('tools.jwt.publicKeyHint')}
+                </p>
+              ) : null}
 
               <div className="mt-2 flex items-center gap-2">
                 <button

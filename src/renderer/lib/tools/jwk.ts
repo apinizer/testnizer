@@ -178,6 +178,12 @@ export interface PemDetection {
   label: string
   /** Set for `unsupported` — says what to convert it to. */
   hint?: string
+  /** Set for `unsupported` — the openssl one-liner inside `hint`, untranslated. */
+  command?: string
+}
+
+function unsupportedPem(label: string, advice: string, command: string): PemDetection {
+  return { kind: 'unsupported', label, hint: `${advice}: ${command}`, command }
 }
 
 /**
@@ -199,24 +205,24 @@ export function detectPemKind(pem: string): PemDetection {
     case 'PRIVATE KEY':
       return { kind: 'privateKey', label }
     case 'ENCRYPTED PRIVATE KEY':
-      return {
-        kind: 'unsupported',
+      return unsupportedPem(
         label,
-        hint: 'Decrypt it first: openssl pkcs8 -in key.pem -out key.pkcs8.pem',
-      }
+        'Decrypt it first',
+        'openssl pkcs8 -in key.pem -out key.pkcs8.pem',
+      )
     case 'RSA PRIVATE KEY':
     case 'EC PRIVATE KEY':
-      return {
-        kind: 'unsupported',
+      return unsupportedPem(
         label,
-        hint: 'Convert to PKCS#8: openssl pkcs8 -topk8 -nocrypt -in key.pem -out key.pkcs8.pem',
-      }
+        'Convert to PKCS#8',
+        'openssl pkcs8 -topk8 -nocrypt -in key.pem -out key.pkcs8.pem',
+      )
     case 'RSA PUBLIC KEY':
-      return {
-        kind: 'unsupported',
+      return unsupportedPem(
         label,
-        hint: 'Convert to SPKI: openssl rsa -RSAPublicKey_in -in key.pem -pubout',
-      }
+        'Convert to SPKI',
+        'openssl rsa -RSAPublicKey_in -in key.pem -pubout',
+      )
     default:
       return { kind: 'unknown', label }
   }
@@ -490,7 +496,9 @@ export function validateJwk(input: unknown, label = 'JWK'): JwkResult<JwkSummary
   if (typeof kty !== 'string' || kty.length === 0) {
     return { ok: false, error: `${label} has no "kty" — it is not a JWK.` }
   }
-  const required = REQUIRED_MEMBERS[kty]
+  // Own properties only: `kty` is pasted text, and "__proto__" / "constructor"
+  // would otherwise find Object.prototype members and throw below (#338).
+  const required = Object.hasOwn(REQUIRED_MEMBERS, kty) ? REQUIRED_MEMBERS[kty] : undefined
   if (!required) {
     return { ok: false, error: `${label} has an unknown key type "${kty}".` }
   }
