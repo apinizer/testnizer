@@ -243,7 +243,7 @@ describe('Run — a binary request that got no response still records the summar
   it('an unreadable file: the read error, and the name without a size', async () => {
     const missing = join(dir, 'missing.bin')
     const r = await runOne(`${base}/upload`, { type: 'binary', binaryPath: missing })
-    expect(r.error).toContain(`Binary body: cannot read "${missing}"`)
+    expect(r.error).toContain(`Cannot read the body file: ${missing}.`)
     expect(r.requestBody).toBe('<file missing.bin>')
     expect(received).toBeNull()
   })
