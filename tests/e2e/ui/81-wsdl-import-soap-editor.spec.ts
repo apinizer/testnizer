@@ -52,7 +52,12 @@ type Api = {
   }
 }
 
-/** The id of the "Add" row the import put under `folderName` (port folder in between). */
+/**
+ * The id of the "Add" row the import put anywhere under `folderName`. The
+ * Import modal creates that folder itself, so the importer keeps its service
+ * and port folders inside it (`folderName > E2ECalculator > CalculatorPort >
+ * Add`): the whole subtree is searched, not a fixed depth.
+ */
 async function importedAddId(page: Page, projectId: string, folderName: string): Promise<string> {
   return page.evaluate(
     async ({ pid, name }) => {
@@ -60,10 +65,16 @@ async function importedAddId(page: Page, projectId: string, folderName: string):
       const folders = (await api.folder.list(pid)).data ?? []
       const root = folders.find((f) => f.name === name)
       if (!root) throw new Error(`folder ${name} not imported`)
-      const inside = new Set([
-        root.id,
-        ...folders.filter((f) => f.parent_id === root.id).map((f) => f.id),
-      ])
+      const inside = new Set([root.id])
+      for (let grew = true; grew; ) {
+        grew = false
+        for (const f of folders) {
+          if (f.parent_id !== null && inside.has(f.parent_id) && !inside.has(f.id)) {
+            inside.add(f.id)
+            grew = true
+          }
+        }
+      }
       const rows = (await api.endpoint.listByProject(pid)).data ?? []
       const add = rows.find(
         (r) => r.name === 'Add' && r.folder_id !== null && inside.has(r.folder_id),
