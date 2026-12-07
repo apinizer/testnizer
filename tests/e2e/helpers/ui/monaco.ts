@@ -42,10 +42,10 @@ export async function fillMonaco(page: Page, testId: string, text: string): Prom
   await page.keyboard.press('Backspace')
   // HTTP tabs expose url-input; protocol editors (WS, GraphQL, gRPC…) do not.
   const urlInput = page.getByTestId('url-input')
-  // optional: only HTTP tabs have a url-input; other editors blur through the body click.
   // focus(), not click(): a {{var}} token in the URL is an overlay span that takes
   // pointer events (its hover tooltip), and on CI's narrow window the input's
   // centre lands on it — click() then waits 30 s for an element that never frees up.
+  // optional: only HTTP tabs have a url-input; other editors blur through the body click
   if (await urlInput.isVisible().catch(() => false)) {
     await urlInput.focus()
   } else {
