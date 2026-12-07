@@ -23,6 +23,7 @@ import {
 } from '../../shared/http-auto-headers'
 import { parseSseBody } from '../lib/sse-body-parser'
 import {
+  bodyFileError,
   classifyTransportError,
   formatConnectionError,
   hintForHttpStatus,
@@ -987,15 +988,20 @@ export function binaryBodySummary(filePath: string, byteLength?: number): string
  * A binary body's file, read for sending — by both transports, so they fail
  * the same way. A missing, unreadable or non-regular path is a HARD error,
  * never an empty body (the multipart rule, issue #46): a request that quietly
- * goes out without its payload fails on the server with no clue why.
+ * goes out without its payload fails on the server with no clue why. The
+ * error is coded (`body-file`, path as detail) so the response panel writes it
+ * in the active locale — both transports classify it to the same `errorInfo`.
  */
 export function readBinaryBody(filePath: string): Buffer {
+  let code: string | undefined
   try {
-    if (!statSync(filePath).isFile()) throw new Error('not a regular file')
-    return readFileSync(filePath)
+    const st = statSync(filePath)
+    if (st.isFile()) return readFileSync(filePath)
+    if (st.isDirectory()) code = 'EISDIR'
   } catch (e) {
-    throw new Error(`Binary body: cannot read "${filePath}" (${(e as Error).message})`)
+    code = (e as NodeJS.ErrnoException).code
   }
+  throw bodyFileError(filePath, code)
 }
 
 // ─── Main execute function ───────────────────────────────────

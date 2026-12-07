@@ -139,16 +139,18 @@ describe('http engine — binary request body (issue #335)', () => {
  */
 describe('http engine — unreadable binary body fails the request (issue #335)', () => {
   const MISSING = join(dir, 'missing.bin')
-  const cannotRead = (p: string): RegExp =>
-    new RegExp(`Binary body: cannot read "${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`)
+  // Coded (`body-file`, path as detail) so the panel can write it in the
+  // active locale — `binary-body-read-error-i18n-335.test.tsx`.
+  const cannotRead = (p: string): string => `Cannot read the body file: ${p}.`
 
   it('axios path: a missing file and a folder both fail; nothing is sent', async () => {
     const res = await send(MISSING)
     expect(res.status).toBeUndefined()
-    expect(res.error).toMatch(cannotRead(MISSING))
+    expect(res.error).toContain(cannotRead(MISSING))
+    expect(res.errorInfo).toMatchObject({ kind: 'body-file', detail: MISSING, code: 'ENOENT' })
     const folder = await send(dir)
-    expect(folder.error).toMatch(cannotRead(dir))
-    expect(folder.error).toContain('not a regular file')
+    expect(folder.error).toContain(cannotRead(dir))
+    expect(folder.errorInfo).toMatchObject({ kind: 'body-file', detail: dir, code: 'EISDIR' })
     expect(captured).toBeNull()
   })
 
@@ -156,14 +158,14 @@ describe('http engine — unreadable binary body fails the request (issue #335)'
     if (!(await isCurlAvailable())) ctx.skip()
     const viaCurl = await send(MISSING, { tls: { minVersion: 'TLSv1' } })
     expect(viaCurl.status).toBeUndefined()
-    expect(viaCurl.error).toMatch(cannotRead(MISSING))
+    expect(viaCurl.error).toContain(cannotRead(MISSING))
     expect(captured).toBeNull()
     // Same wording as the axios path, so Send / Run read the same.
     const viaAxios = await send(MISSING)
     expect(viaCurl.error).toBe(viaAxios.error)
     expect(viaCurl.errorInfo).toEqual(viaAxios.errorInfo)
     const folder = await send(dir, { tls: { minVersion: 'TLSv1' } })
-    expect(folder.error).toContain('not a regular file')
+    expect(folder.errorInfo).toMatchObject({ kind: 'body-file', detail: dir, code: 'EISDIR' })
     expect(captured).toBeNull()
   })
 })

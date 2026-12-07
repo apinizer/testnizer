@@ -176,6 +176,23 @@ export function toConnectionError(
 }
 
 /**
+ * The request's own body file could not be read (a binary body, issue #335) —
+ * before any connection, so no target. `detail` is the path (the user's own,
+ * kept as typed), `code` the OS reason (ENOENT, EACCES, EISDIR…). The renderer
+ * writes it in the active locale from `connError.body-file.*`.
+ */
+export function bodyFileError(filePath: string, code?: string): ConnectionError {
+  const base = { kind: 'body-file' as const, detail: filePath }
+  const hint = connectionHintEn('body-file', 'http')
+  return new ConnectionError({
+    ...base,
+    ...(code ? { code } : {}),
+    message: composeConnectionMessage(base, CONNECTION_ERROR_TEXT_EN['body-file'].what),
+    ...(hint ? { hint } : {}),
+  })
+}
+
+/**
  * An engine's own handshake timer fired: kind `timeout` + host:port, and the
  * engine's sentence (it names the configured value) kept as `detail`.
  */
