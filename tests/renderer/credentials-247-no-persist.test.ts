@@ -19,6 +19,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { KeyValuePair, Tab } from '../../src/renderer/types'
+import { importInOrder } from './helpers/import-in-order'
 
 const toastMock = vi.hoisted(() => ({
   success: vi.fn(),
@@ -112,16 +113,16 @@ function installApi() {
 
 async function launch() {
   vi.resetModules()
-  const [tabs, req, mcp, gql, soap, save, ws, activate, reload] = await Promise.all([
-    import('../../src/renderer/stores/tabs.store'),
-    import('../../src/renderer/stores/request.store'),
-    import('../../src/renderer/stores/mcp.store'),
-    import('../../src/renderer/stores/graphql.store'),
-    import('../../src/renderer/stores/soap.store'),
-    import('../../src/renderer/lib/save-active-request'),
-    import('../../src/renderer/stores/workspace.store'),
-    import('../../src/renderer/lib/activate-tab'),
-    import('../../src/renderer/lib/withheld-credentials'),
+  const [tabs, req, mcp, gql, soap, save, ws, activate, reload] = await importInOrder([
+    () => import('../../src/renderer/stores/tabs.store'),
+    () => import('../../src/renderer/stores/request.store'),
+    () => import('../../src/renderer/stores/mcp.store'),
+    () => import('../../src/renderer/stores/graphql.store'),
+    () => import('../../src/renderer/stores/soap.store'),
+    () => import('../../src/renderer/lib/save-active-request'),
+    () => import('../../src/renderer/stores/workspace.store'),
+    () => import('../../src/renderer/lib/activate-tab'),
+    () => import('../../src/renderer/lib/withheld-credentials'),
   ])
   ws.useWorkspaceStore.setState({ refreshTree: async () => {} } as never)
   return {

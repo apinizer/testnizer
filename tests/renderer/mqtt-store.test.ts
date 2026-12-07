@@ -21,6 +21,7 @@ import {
 import { mqttMetaOf, readMqttMeta } from '../../src/renderer/lib/realtime-meta'
 import { DEFAULT_MQTT_SETTINGS } from '../../src/shared/mqtt'
 import type { Tab } from '../../src/renderer/types'
+import { importInOrder } from './helpers/import-in-order'
 
 const PASSWORD = 'mqtt-LITERAL-pw-7f3a'
 const KEY = 'testnizer-mqtt'
@@ -329,11 +330,11 @@ type Row = Record<string, unknown>
 
 async function launch() {
   vi.resetModules()
-  const [tabs, store, save, ws] = await Promise.all([
-    import('../../src/renderer/stores/tabs.store'),
-    import('../../src/renderer/stores/mqtt.store'),
-    import('../../src/renderer/lib/save-active-request'),
-    import('../../src/renderer/stores/workspace.store'),
+  const [tabs, store, save, ws] = await importInOrder([
+    () => import('../../src/renderer/stores/tabs.store'),
+    () => import('../../src/renderer/stores/mqtt.store'),
+    () => import('../../src/renderer/lib/save-active-request'),
+    () => import('../../src/renderer/stores/workspace.store'),
   ])
   ws.useWorkspaceStore.setState({ refreshTree: async () => {} } as never)
   return {

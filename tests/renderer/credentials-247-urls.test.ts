@@ -11,6 +11,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Tab } from '../../src/renderer/types'
+import { importInOrder } from './helpers/import-in-order'
 
 const toastMock = vi.hoisted(() => ({
   success: vi.fn(),
@@ -91,17 +92,17 @@ function installApi() {
 
 async function launch() {
   vi.resetModules()
-  const [tabs, ws, sse, sio, gql, soap, mcp, save, wsp, activate] = await Promise.all([
-    import('../../src/renderer/stores/tabs.store'),
-    import('../../src/renderer/stores/websocket.store'),
-    import('../../src/renderer/stores/sse.store'),
-    import('../../src/renderer/stores/socketio.store'),
-    import('../../src/renderer/stores/graphql.store'),
-    import('../../src/renderer/stores/soap.store'),
-    import('../../src/renderer/stores/mcp.store'),
-    import('../../src/renderer/lib/save-active-request'),
-    import('../../src/renderer/stores/workspace.store'),
-    import('../../src/renderer/lib/activate-tab'),
+  const [tabs, ws, sse, sio, gql, soap, mcp, save, wsp, activate] = await importInOrder([
+    () => import('../../src/renderer/stores/tabs.store'),
+    () => import('../../src/renderer/stores/websocket.store'),
+    () => import('../../src/renderer/stores/sse.store'),
+    () => import('../../src/renderer/stores/socketio.store'),
+    () => import('../../src/renderer/stores/graphql.store'),
+    () => import('../../src/renderer/stores/soap.store'),
+    () => import('../../src/renderer/stores/mcp.store'),
+    () => import('../../src/renderer/lib/save-active-request'),
+    () => import('../../src/renderer/stores/workspace.store'),
+    () => import('../../src/renderer/lib/activate-tab'),
   ])
   wsp.useWorkspaceStore.setState({ refreshTree: async () => {} } as never)
   return {

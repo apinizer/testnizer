@@ -18,6 +18,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Tab } from '../../src/renderer/types'
+import { importInOrder } from './helpers/import-in-order'
 
 const toastMock = vi.hoisted(() => ({
   success: vi.fn(),
@@ -66,14 +67,14 @@ function installApi() {
 
 async function launch() {
   vi.resetModules()
-  const [tabs, ws, sio, mqtt, save, workspace, activate] = await Promise.all([
-    import('../../src/renderer/stores/tabs.store'),
-    import('../../src/renderer/stores/websocket.store'),
-    import('../../src/renderer/stores/socketio.store'),
-    import('../../src/renderer/stores/mqtt.store'),
-    import('../../src/renderer/lib/save-active-request'),
-    import('../../src/renderer/stores/workspace.store'),
-    import('../../src/renderer/lib/activate-tab'),
+  const [tabs, ws, sio, mqtt, save, workspace, activate] = await importInOrder([
+    () => import('../../src/renderer/stores/tabs.store'),
+    () => import('../../src/renderer/stores/websocket.store'),
+    () => import('../../src/renderer/stores/socketio.store'),
+    () => import('../../src/renderer/stores/mqtt.store'),
+    () => import('../../src/renderer/lib/save-active-request'),
+    () => import('../../src/renderer/stores/workspace.store'),
+    () => import('../../src/renderer/lib/activate-tab'),
   ])
   workspace.useWorkspaceStore.setState({ refreshTree: async () => {} } as never)
   return {

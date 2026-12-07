@@ -188,10 +188,12 @@ describe('password-generator — passphrase mode', () => {
     const wordSet = new Set(EFF_WORDLIST)
     const r = generatePasswords({
       mode: 'passphrase',
-      passphrase: phrase({ wordCount: 6, separator: '-', wordCase: 'lower' }),
+      // Not '-': the EFF list has hyphenated words (drop-down, felt-tip,
+      // t-shirt, yo-yo), so a '-' split would sometimes count one too many.
+      passphrase: phrase({ wordCount: 6, separator: ' ', wordCase: 'lower' }),
     })
     if (!r.ok) throw new Error(r.error)
-    const words = r.passwords[0].split('-')
+    const words = r.passwords[0].split(' ')
     expect(words).toHaveLength(6)
     for (const w of words) expect(wordSet.has(w)).toBe(true)
   })
@@ -228,11 +230,18 @@ describe('password-generator — passphrase mode', () => {
   })
 
   it('clamps word count to 3–12', () => {
-    const few = generatePasswords({ mode: 'passphrase', passphrase: phrase({ wordCount: 1 }) })
-    const many = generatePasswords({ mode: 'passphrase', passphrase: phrase({ wordCount: 99 }) })
+    // A space separator: the EFF list has hyphenated words (see above).
+    const few = generatePasswords({
+      mode: 'passphrase',
+      passphrase: phrase({ wordCount: 1, separator: ' ' }),
+    })
+    const many = generatePasswords({
+      mode: 'passphrase',
+      passphrase: phrase({ wordCount: 99, separator: ' ' }),
+    })
     if (!few.ok || !many.ok) throw new Error('expected ok')
-    expect(few.passwords[0].split('-')).toHaveLength(3)
-    expect(many.passwords[0].split('-')).toHaveLength(12)
+    expect(few.passwords[0].split(' ')).toHaveLength(3)
+    expect(many.passwords[0].split(' ')).toHaveLength(12)
   })
 })
 

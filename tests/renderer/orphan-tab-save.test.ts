@@ -15,6 +15,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Tab, TreeNode } from '../../src/renderer/types'
+import { importInOrder } from './helpers/import-in-order'
 
 const toastMock = vi.hoisted(() => ({
   success: vi.fn(),
@@ -89,15 +90,15 @@ function installApi(): Api {
 
 async function launch() {
   vi.resetModules()
-  const [tabs, req, save, ws, activate, open, withheld, orphan] = await Promise.all([
-    import('../../src/renderer/stores/tabs.store'),
-    import('../../src/renderer/stores/request.store'),
-    import('../../src/renderer/lib/save-active-request'),
-    import('../../src/renderer/stores/workspace.store'),
-    import('../../src/renderer/lib/activate-tab'),
-    import('../../src/renderer/lib/open-endpoint-tab'),
-    import('../../src/renderer/lib/withheld-credentials'),
-    import('../../src/renderer/lib/orphan-tab'),
+  const [tabs, req, save, ws, activate, open, withheld, orphan] = await importInOrder([
+    () => import('../../src/renderer/stores/tabs.store'),
+    () => import('../../src/renderer/stores/request.store'),
+    () => import('../../src/renderer/lib/save-active-request'),
+    () => import('../../src/renderer/stores/workspace.store'),
+    () => import('../../src/renderer/lib/activate-tab'),
+    () => import('../../src/renderer/lib/open-endpoint-tab'),
+    () => import('../../src/renderer/lib/withheld-credentials'),
+    () => import('../../src/renderer/lib/orphan-tab'),
   ])
   ws.useWorkspaceStore.setState({ refreshTree: async () => {} } as never)
   return {
