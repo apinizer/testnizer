@@ -1735,12 +1735,13 @@ export function buildOpenApiProjectExport(projectId: string): CollectionExportRe
           }
         } else if (body.type === 'xml' || body.type === 'html') {
           // For non-JSON text bodies, the current `body.content` (what the user
-          // edited and saved — `openApi` survives Ctrl+S, issue #336), then the
-          // content captured at import time, then a small placeholder so
-          // consumers see *some* example payload.
+          // edited and saved — `openApi` survives Ctrl+S, issue #336). The
+          // import already wrote the captured example into `body.content`, so
+          // that example stands in only when the row has no content at all: a
+          // body the user cleared stays empty (placeholder below) instead of
+          // the imported example coming back.
           const original = openApiMeta?.requestBodyContent?.[mediaType]
-          const content =
-            typeof example === 'string' && example.length > 0 ? example : (original ?? '')
+          const content = typeof example === 'string' ? example : (original ?? '')
           operation.requestBody = {
             content: {
               [mediaType]: {

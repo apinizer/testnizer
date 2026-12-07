@@ -204,4 +204,45 @@ describe('issue #336 — request_schema.openApi survives Ctrl+S', () => {
       '<Pet><name>Max</name></Pet>',
     )
   })
+
+  it('a cleared XML body stays empty after a save — the imported example does not come back', async () => {
+    await importSpec({
+      openapi: '3.0.0',
+      info: { title: 'x', version: '1' },
+      servers: [{ url: 'https://h.test' }],
+      paths: {
+        '/pets': {
+          post: {
+            summary: 'Create pet',
+            requestBody: {
+              content: { 'application/xml': { example: '<Pet><name>Rex</name></Pet>' } },
+            },
+            responses: OK,
+          },
+        },
+      },
+    })
+    // Control: straight after import the example is exported.
+    expect(exported().paths['/pets'].post.requestBody?.content?.['application/xml']?.example).toBe(
+      '<Pet><name>Rex</name></Pet>',
+    )
+
+    await openAndSave('Create pet', () =>
+      useRequestStore.getState().setBody({ type: 'xml', content: '' }),
+    )
+
+    const saved = JSON.parse(
+      (
+        testDb
+          .prepare('SELECT request_schema FROM endpoints WHERE id = ?')
+          .get(endpointIdByName('Create pet')) as { request_schema: string }
+      ).request_schema,
+    ) as { body?: { type?: string; content?: string } }
+    expect(saved.body).toMatchObject({ type: 'xml', content: '' })
+
+    const xml = exported().paths['/pets'].post.requestBody?.content?.['application/xml']
+    expect(JSON.stringify(xml)).not.toContain('Rex')
+    // Empty is exported the way any empty XML body is: the exporter's placeholder.
+    expect(xml?.example).toBe('<!-- payload -->')
+  })
 })
