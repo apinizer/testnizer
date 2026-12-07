@@ -82,18 +82,65 @@ function yauzl(): Yauzl {
 }
 
 const MB = (n: number): string => `${Math.round(n / 1024 / 1024)} MB`
+const megabytes = (n: number): string => String(Math.round(n / 1024 / 1024))
 
-const refused = (detail: string): InputDocumentError =>
-  new InputDocumentError(`The .zip archive was refused: ${detail}`)
+/**
+ * Why a .zip was refused or could not be read — one kind per rule, its values
+ * (entry name, limit) as params, so an importer can word it in the UI
+ * language (the local WSDL import, review of issue #339). The message stays
+ * the English sentence the Postman import shows.
+ */
+export type ZipFailureKind =
+  | 'archiveTooLarge'
+  | 'notZip'
+  | 'damaged'
+  | 'unreadable'
+  | 'tooManyEntries'
+  | 'tooManyBytes'
+  | 'entryNul'
+  | 'entryBackslash'
+  | 'entryAbsolute'
+  | 'entryEscapes'
+  | 'entryEmptySegment'
+  | 'entryDuplicate'
+  | 'entrySymlink'
+  | 'entryEncrypted'
+  | 'entryTooLarge'
+  | 'entryBomb'
+  | 'entryInflates'
+  | 'compression'
+  | 'sizeMismatch'
+
+export class ZipArchiveError extends InputDocumentError {
+  constructor(
+    readonly kind: ZipFailureKind,
+    readonly params: Readonly<Record<string, string>>,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+const refused = (
+  kind: ZipFailureKind,
+  params: Readonly<Record<string, string>>,
+  detail: string,
+): ZipArchiveError => new ZipArchiveError(kind, params, `The .zip archive was refused: ${detail}`)
 
 /** Why an entry name is unsafe, or null. */
-function unsafeName(name: string): string | null {
-  if (name.includes('\0')) return 'contains a NUL character'
-  if (name.includes('\\')) return 'contains a backslash'
-  if (name.startsWith('/') || /^[a-zA-Z]:/.test(name)) return 'is an absolute path'
+function unsafeName(name: string): { kind: ZipFailureKind; why: string } | null {
+  if (name.includes('\0')) return { kind: 'entryNul', why: 'contains a NUL character' }
+  if (name.includes('\\')) return { kind: 'entryBackslash', why: 'contains a backslash' }
+  if (name.startsWith('/') || /^[a-zA-Z]:/.test(name)) {
+    return { kind: 'entryAbsolute', why: 'is an absolute path' }
+  }
   const segments = name.replace(/\/$/, '').split('/')
-  if (segments.includes('..')) return 'climbs out of the archive with ".."'
-  if (segments.some((s) => s === '' || s === '.')) return 'has an empty or "." path segment'
+  if (segments.includes('..')) {
+    return { kind: 'entryEscapes', why: 'climbs out of the archive with ".."' }
+  }
+  if (segments.some((s) => s === '' || s === '.')) {
+    return { kind: 'entryEmptySegment', why: 'has an empty or "." path segment' }
+  }
   return null
 }
 
@@ -101,23 +148,36 @@ function unsafeName(name: string): string | null {
 function fromYauzlError(e: Error): InputDocumentError {
   if (e instanceof InputDocumentError) return e
   const m = e.message
-  const name = m.slice(m.indexOf(':') + 1).trim()
+  const entry = m.slice(m.indexOf(':') + 1).trim()
   if (/^invalid relative path/.test(m))
-    return refused(`the entry "${name}" climbs out of the archive with "..".`)
-  if (/^absolute path/.test(m)) return refused(`the entry "${name}" is an absolute path.`)
+    return refused(
+      'entryEscapes',
+      { entry },
+      `the entry "${entry}" climbs out of the archive with "..".`,
+    )
+  if (/^absolute path/.test(m))
+    return refused('entryAbsolute', { entry }, `the entry "${entry}" is an absolute path.`)
   if (/^invalid characters in fileName/.test(m))
-    return refused(`the entry "${name}" contains a backslash.`)
+    return refused('entryBackslash', { entry }, `the entry "${entry}" contains a backslash.`)
   if (/compression method/.test(m))
-    return refused('an entry uses an unsupported compression method.')
+    return refused('compression', {}, 'an entry uses an unsupported compression method.')
   if (/size mismatch|too many bytes|not enough bytes|uncompressedSize/i.test(m))
     return refused(
+      'sizeMismatch',
+      {},
       "an entry's size does not match the archive's directory (damaged or crafted archive).",
     )
   if (/end of central directory|central directory|signature/i.test(m))
-    return new InputDocumentError(
+    return new ZipArchiveError(
+      'damaged',
+      {},
       'The file is not a readable .zip archive (it is damaged or incomplete).',
     )
-  return new InputDocumentError(`The .zip archive could not be read (${m}).`)
+  return new ZipArchiveError(
+    'unreadable',
+    { detail: m },
+    `The .zip archive could not be read (${m}).`,
+  )
 }
 
 /** Archive-tool leftovers that are never content: macOS `__MACOSX/`, `.DS_Store`, AppleDouble `._*`. */
@@ -130,9 +190,20 @@ function isArchiveJunk(rel: string): boolean {
 /** The .zip file's own size; checked from `stat` before the file is read (and again on the buffer). */
 export function checkArchiveSize(bytes: number, limits: ZipLimits = ZIP_LIMITS): void {
   if (bytes > limits.maxArchiveBytes) {
-    throw refused(`the file is larger than ${MB(limits.maxArchiveBytes)}.`)
+    throw refused(
+      'archiveTooLarge',
+      { limitMb: megabytes(limits.maxArchiveBytes) },
+      `the file is larger than ${MB(limits.maxArchiveBytes)}.`,
+    )
   }
 }
+
+const tooManyEntries = (limits: ZipLimits): ZipArchiveError =>
+  refused(
+    'tooManyEntries',
+    { limit: String(limits.maxEntries) },
+    `it holds more than ${limits.maxEntries} entries.`,
+  )
 
 const S_IFMT = 0o170000
 const S_IFLNK = 0o120000
@@ -147,7 +218,8 @@ export async function readZipEntries(
   limits: ZipLimits = ZIP_LIMITS,
 ): Promise<ZipFileEntry[]> {
   checkArchiveSize(buffer.length, limits)
-  if (!isZipMagic(buffer)) throw new InputDocumentError('The file is not a .zip archive.')
+  if (!isZipMagic(buffer))
+    throw new ZipArchiveError('notZip', {}, 'The file is not a .zip archive.')
   const zip = await new Promise<YauzlZipFile>((resolve, reject) => {
     yauzl().fromBuffer(
       buffer,
@@ -156,9 +228,7 @@ export async function readZipEntries(
     )
   })
   try {
-    if (zip.entryCount > limits.maxEntries) {
-      throw refused(`it holds more than ${limits.maxEntries} entries.`)
-    }
+    if (zip.entryCount > limits.maxEntries) throw tooManyEntries(limits)
     return await new Promise<ZipFileEntry[]>((resolve, reject) => {
       const out: ZipFileEntry[] = []
       const seen = new Set<string>()
@@ -181,19 +251,26 @@ export async function readZipEntries(
         try {
           const name = entry.fileName
           count++
-          if (count > limits.maxEntries) {
-            throw refused(`it holds more than ${limits.maxEntries} entries.`)
-          }
-          const why = unsafeName(name)
-          if (why) throw refused(`the entry "${name}" ${why}.`)
+          if (count > limits.maxEntries) throw tooManyEntries(limits)
+          const unsafe = unsafeName(name)
+          if (unsafe)
+            throw refused(unsafe.kind, { entry: name }, `the entry "${name}" ${unsafe.why}.`)
           const key = name.replace(/\/$/, '')
-          if (seen.has(key)) throw refused(`the entry "${key}" appears twice.`)
+          if (seen.has(key)) {
+            throw refused('entryDuplicate', { entry: key }, `the entry "${key}" appears twice.`)
+          }
           seen.add(key)
           if (((entry.externalFileAttributes >>> 16) & S_IFMT) === S_IFLNK) {
-            throw refused(`the entry "${name}" is a symbolic link.`)
+            throw refused(
+              'entrySymlink',
+              { entry: name },
+              `the entry "${name}" is a symbolic link.`,
+            )
           }
           if (entry.isEncrypted()) {
             throw refused(
+              'entryEncrypted',
+              { entry: name },
               `the entry "${name}" is encrypted (password-protected archives are not supported).`,
             )
           }
@@ -204,12 +281,16 @@ export async function readZipEntries(
           const size = entry.uncompressedSize
           if (size > limits.maxEntryBytes) {
             throw refused(
+              'entryTooLarge',
+              { entry: name, limitMb: megabytes(limits.maxEntryBytes) },
               `the entry "${name}" is larger than ${MB(limits.maxEntryBytes)} uncompressed.`,
             )
           }
           total += size
           if (total > limits.maxTotalBytes) {
             throw refused(
+              'tooManyBytes',
+              { limitMb: megabytes(limits.maxTotalBytes) },
               `its entries add up to more than ${MB(limits.maxTotalBytes)} uncompressed.`,
             )
           }
@@ -218,6 +299,8 @@ export async function readZipEntries(
             size / Math.max(entry.compressedSize, 1) > limits.maxCompressionRatio
           ) {
             throw refused(
+              'entryBomb',
+              { entry: name, ratio: String(limits.maxCompressionRatio) },
               `the entry "${name}" expands more than ${limits.maxCompressionRatio} times (a zip bomb?).`,
             )
           }
@@ -230,7 +313,13 @@ export async function readZipEntries(
               read += chunk.length
               if (read > size) {
                 stream.destroy()
-                fail(refused(`the entry "${name}" inflates past its declared size.`))
+                fail(
+                  refused(
+                    'entryInflates',
+                    { entry: name },
+                    `the entry "${name}" inflates past its declared size.`,
+                  ),
+                )
                 return
               }
               chunks.push(chunk)

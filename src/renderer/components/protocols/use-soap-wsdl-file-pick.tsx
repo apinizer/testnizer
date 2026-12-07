@@ -4,8 +4,12 @@ import { formatCount } from '../../lib/plural'
 import { toast } from '../../lib/toast'
 import { initialWsdlRoot, needsRootChoice } from '../../lib/wsdl-pick'
 import { wsdlFailureText, wsdlIssueText } from '../../lib/wsdl-source-text'
-import { loadSoapWsdlFile, showSoapWsdlError } from '../../lib/soap-wsdl-file'
-import { useSoapStore } from '../../stores/soap.store'
+import {
+  loadSoapWsdlFile,
+  showSoapWsdlError,
+  soapWsdlOrigin,
+  type SoapWsdlOrigin,
+} from '../../lib/soap-wsdl-file'
 import type { WsdlSourceIssue, WsdlSourcePick } from '../../../shared/wsdl-source'
 
 /**
@@ -13,6 +17,8 @@ import type { WsdlSourceIssue, WsdlSourcePick } from '../../../shared/wsdl-sourc
  * dialog and resolver (`pickWsdlSource`), then `soap.parseWsdlFile` for the
  * chosen root. A file or .zip with several root WSDLs waits for the user's
  * choice (`pending`); a pick that is never loaded just expires in main.
+ * The tab and project the pick started in (`soapWsdlOrigin`) are read once,
+ * before the dialog, and the load — now or after the choice — goes there.
  */
 export function useSoapWsdlFilePick(): {
   pending: WsdlSourcePick | null
@@ -23,18 +29,21 @@ export function useSoapWsdlFilePick(): {
   confirm: () => Promise<void>
   cancel: () => void
 } {
-  const [pending, setPending] = useState<WsdlSourcePick | null>(null)
+  const [pending, setPending] = useState<{ pick: WsdlSourcePick; origin: SoapWsdlOrigin } | null>(
+    null,
+  )
   const [rootId, setRootId] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
 
-  async function load(owner: string | null, p: WsdlSourcePick, id: string): Promise<void> {
+  async function load(origin: SoapWsdlOrigin, p: WsdlSourcePick, id: string): Promise<void> {
     setPending(null)
-    const out = await loadSoapWsdlFile(owner, p.handle, id)
+    const out = await loadSoapWsdlFile(origin, p.handle, id)
     if (out.ok && out.issues.length > 0) warnIssues(out.issues)
   }
 
   async function pick(): Promise<void> {
-    const owner = useSoapStore.getState()._currentTabId
+    const origin = soapWsdlOrigin()
+    const owner = origin.tabId
     setPicking(true)
     try {
       const res = await window.api?.importExport?.pickWsdlSource({ kind: 'file' })
@@ -45,13 +54,13 @@ export function useSoapWsdlFilePick(): {
       if (!res.data) return // dialog dismissed
       const p = res.data
       if (needsRootChoice(p)) {
-        setPending(p)
+        setPending({ pick: p, origin })
         setRootId(initialWsdlRoot(p.roots))
         return
       }
       const root = p.roots[0]
       if (root?.error) showSoapWsdlError(owner, wsdlIssueText(root.error))
-      else if (root) await load(owner, p, root.id)
+      else if (root) await load(origin, p, root.id)
     } catch (e) {
       showSoapWsdlError(owner, (e as Error).message || t('soap.wsdlFile.loadFailed'))
     } finally {
@@ -60,10 +69,18 @@ export function useSoapWsdlFilePick(): {
   }
 
   async function confirm(): Promise<void> {
-    if (pending && rootId) await load(useSoapStore.getState()._currentTabId, pending, rootId)
+    if (pending && rootId) await load(pending.origin, pending.pick, rootId)
   }
 
-  return { pending, rootId, setRootId, picking, pick, confirm, cancel: () => setPending(null) }
+  return {
+    pending: pending?.pick ?? null,
+    rootId,
+    setRootId,
+    picking,
+    pick,
+    confirm,
+    cancel: () => setPending(null),
+  }
 }
 
 /** Refused / remote references of a loaded WSDL: never dropped silently. */

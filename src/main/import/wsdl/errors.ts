@@ -5,6 +5,7 @@
  */
 import { InputDocumentError } from '../../../shared/bounded-document'
 import {
+  safeWsdlParams,
   wsdlSourceIssue,
   wsdlSourceText,
   type WsdlSourceCode,
@@ -14,11 +15,15 @@ import {
 } from '../../../shared/wsdl-source'
 
 export class WsdlSourceError extends InputDocumentError {
+  /** Scrubbed like every issue's params (`safeWsdlParams`): they cross IPC as `errorParams`. */
+  readonly params: WsdlSourceParams
+
   constructor(
     readonly code: WsdlSourceCode,
-    readonly params: WsdlSourceParams = {},
+    params: WsdlSourceParams = {},
   ) {
     super(wsdlSourceText(code, params))
+    this.params = safeWsdlParams(params)
   }
 
   get issue(): WsdlSourceIssue {

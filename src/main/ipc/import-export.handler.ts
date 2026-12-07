@@ -78,6 +78,7 @@ import {
   WSDL_FILE_FILTERS,
 } from '../import/wsdl'
 import type { WsdlLinkNote, WsdlSourceIssue } from '../../shared/wsdl-source'
+import { promptLocale } from '../lib/project-script-trust'
 import {
   assertImportableFile,
   importErrorText,
@@ -355,6 +356,12 @@ function sampleOfSchema(
 
   return null
 }
+
+/** The WSDL folder dialog's title, in the UI language (issue #339). */
+const WSDL_FOLDER_DIALOG_TITLE = {
+  en: 'Import WSDL folder',
+  tr: 'WSDL klasörünü içe aktar',
+} as const
 
 export function registerImportExportHandlers(): void {
   // Fetch content from a URL (for importing from URL)
@@ -809,7 +816,11 @@ export function registerImportExportHandlers(): void {
       const kind = request?.kind === 'folder' ? 'folder' : 'file'
       const result = await dialog.showOpenDialog(
         kind === 'folder'
-          ? { title: 'Import WSDL folder', properties: ['openDirectory'] }
+          ? {
+              // In the UI language, like the native prompts (`ui.locale`).
+              title: WSDL_FOLDER_DIALOG_TITLE[await promptLocale()],
+              properties: ['openDirectory'],
+            }
           : openFileDialogOptions({ properties: ['openFile'], filters: WSDL_FILE_FILTERS }),
       )
       if (result.canceled || result.filePaths.length === 0) return { success: true, data: null }

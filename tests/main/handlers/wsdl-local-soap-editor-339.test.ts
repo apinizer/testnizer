@@ -62,7 +62,8 @@ const { registerSoapHandlers } = await import('../../../src/main/ipc/soap.handle
 const { registerEndpointHandlers } = await import('../../../src/main/ipc/endpoint.handler')
 const { openEndpointTab } = await import('../../../src/renderer/lib/open-endpoint-tab')
 const { saveActiveRequestInPlace } = await import('../../../src/renderer/lib/save-active-request')
-const { loadSoapWsdlFile } = await import('../../../src/renderer/lib/soap-wsdl-file')
+const { loadSoapWsdlFile, soapWsdlOrigin } =
+  await import('../../../src/renderer/lib/soap-wsdl-file')
 const { useSoapStore } = await import('../../../src/renderer/stores/soap.store')
 const { useRequestStore } = await import('../../../src/renderer/stores/request.store')
 const { useTabsStore } = await import('../../../src/renderer/stores/tabs.store')
@@ -256,9 +257,9 @@ describe('issue #339 — a WSDL from disk in the SOAP editor', () => {
         now,
       )
     await openEndpointTab(id)
-    const owner = useSoapStore.getState()._currentTabId
+    const origin = soapWsdlOrigin()
     const pick = await pickFile(path.join(wd, LINK))
-    const out = await loadSoapWsdlFile(owner, pick.handle, pick.roots[0].id)
+    const out = await loadSoapWsdlFile(origin, pick.handle, pick.roots[0].id)
     expect(out).toEqual({ ok: true, issues: [] })
 
     const s = useSoapStore.getState()
@@ -278,6 +279,59 @@ describe('issue #339 — a WSDL from disk in the SOAP editor', () => {
     for (const el of XSD_ELEMENTS) expect(String(soapBlockOf(id).rawXml)).toContain(el)
   })
 
+  it('Manual mode keeps the link through Ctrl+S, a reopen and a second save', async () => {
+    const pick = await pickFile(path.join(wd, LINK))
+    await harness.invoke('import:wsdl', { projectId, handle: pick.handle })
+    const row = testDb.prepare(`SELECT id FROM endpoints WHERE name = 'Add'`).get() as {
+      id: string
+    }
+    await openEndpointTab(row.id)
+    await reloaded()
+
+    useSoapStore.getState().setMode('manual')
+    const edited = `${useSoapStore.getState().rawXml}<!-- manual -->`
+    useSoapStore.getState().setRawXml(edited)
+    expect(await saveActiveRequestInPlace()).toEqual({ success: true })
+    expect(soapBlockOf(row.id)).toMatchObject({ mode: 'manual', wsdlFile: LINK, rawXml: edited })
+
+    closeAllTabs()
+    await openEndpointTab(row.id)
+    expect(useSoapStore.getState().mode).toBe('manual')
+    expect(useSoapStore.getState().rawXml).toBe(edited)
+    expect(useSoapStore.getState().wsdlFile).toBe(LINK)
+
+    useSoapStore.getState().setRawXml(`${edited}<!-- again -->`)
+    expect(await saveActiveRequestInPlace()).toEqual({ success: true })
+    expect(soapBlockOf(row.id)).toMatchObject({ mode: 'manual', wsdlFile: LINK })
+  })
+
+  it('Manual mode keeps the note (why there is no link) the same way', async () => {
+    const outside = fs.mkdtempSync(path.join(tmp, 'outside-'))
+    fs.cpSync(path.join(FIX, 'calc'), outside, { recursive: true })
+    const pick = await pickFile(path.join(outside, 'service.wsdl'))
+    await harness.invoke('import:wsdl', { projectId, handle: pick.handle })
+    const row = testDb.prepare(`SELECT id FROM endpoints WHERE name = 'Add'`).get() as {
+      id: string
+    }
+    expect(soapBlockOf(row.id).wsdlFileNote).toBe('outsideWorkingDirectory')
+    await openEndpointTab(row.id)
+
+    useSoapStore.getState().setMode('manual')
+    useSoapStore.getState().setRawXml('<manual/>')
+    expect(await saveActiveRequestInPlace()).toEqual({ success: true })
+    closeAllTabs()
+    await openEndpointTab(row.id)
+    expect(useSoapStore.getState().mode).toBe('manual')
+    expect(useSoapStore.getState().wsdlFileNote).toBe('outsideWorkingDirectory')
+
+    useSoapStore.getState().setRawXml('<manual-again/>')
+    expect(await saveActiveRequestInPlace()).toEqual({ success: true })
+    expect(soapBlockOf(row.id)).toMatchObject({
+      mode: 'manual',
+      wsdlFileNote: 'outsideWorkingDirectory',
+    })
+  })
+
   it('"Load from file" outside the Working directory: no link, the note says why', async () => {
     const outside = fs.mkdtempSync(path.join(tmp, 'outside-'))
     fs.cpSync(path.join(FIX, 'calc'), outside, { recursive: true })
@@ -291,7 +345,7 @@ describe('issue #339 — a WSDL from disk in the SOAP editor', () => {
     await reloaded()
 
     const pick = await pickFile(path.join(outside, 'service.wsdl'))
-    await loadSoapWsdlFile(useSoapStore.getState()._currentTabId, pick.handle, pick.roots[0].id)
+    await loadSoapWsdlFile(soapWsdlOrigin(), pick.handle, pick.roots[0].id)
     expect(useSoapStore.getState().wsdlFile).toBeNull()
     expect(useSoapStore.getState().wsdlFileNote).toBe('outsideWorkingDirectory')
     expect(await saveActiveRequestInPlace()).toEqual({ success: true })

@@ -13,6 +13,7 @@
  * could be stored, `metadata.soap.wsdlFileNote` says why.
  */
 import { fillTemplate } from './fill-template'
+import { scrubConnectionText } from './connection-error'
 
 export const WSDL_SOURCE_TEXT = {
   // ── The pick / parse fails ──────────────────────────────────────────
@@ -35,8 +36,37 @@ export const WSDL_SOURCE_TEXT = {
   WSDL_TOO_MANY_FILES: 'The source holds more than {limit} XML files.',
   WSDL_TOO_MANY_BYTES: 'The XML files add up to more than {limitMb} MB.',
   WSDL_FILE_TOO_LARGE: '“{path}” is larger than {limitMb} MB.',
-  /** `{detail}`: the .zip reader's own sentence (English). */
-  WSDL_ZIP_REFUSED: '{detail}',
+  // ── An unsafe or unreadable .zip (`archive/zip.ts`, one code per rule) ──
+  WSDL_ZIP_TOO_LARGE: 'The .zip archive was refused: the file is larger than {limitMb} MB.',
+  WSDL_ZIP_NOT_ZIP: 'The file is not a .zip archive.',
+  WSDL_ZIP_DAMAGED: 'The file is not a readable .zip archive (it is damaged or incomplete).',
+  /** `{detail}`: the .zip library's own message (English). */
+  WSDL_ZIP_UNREADABLE: 'The .zip archive could not be read ({detail}).',
+  WSDL_ZIP_TOO_MANY_ENTRIES: 'The .zip archive was refused: it holds more than {limit} entries.',
+  WSDL_ZIP_TOO_MANY_BYTES:
+    'The .zip archive was refused: its entries add up to more than {limitMb} MB uncompressed.',
+  WSDL_ZIP_ENTRY_NUL: 'The .zip archive was refused: the entry “{entry}” contains a NUL character.',
+  WSDL_ZIP_ENTRY_BACKSLASH:
+    'The .zip archive was refused: the entry “{entry}” contains a backslash.',
+  WSDL_ZIP_ENTRY_ABSOLUTE: 'The .zip archive was refused: the entry “{entry}” is an absolute path.',
+  WSDL_ZIP_ENTRY_ESCAPES:
+    'The .zip archive was refused: the entry “{entry}” climbs out of the archive with “..”.',
+  WSDL_ZIP_ENTRY_EMPTY_SEGMENT:
+    'The .zip archive was refused: the entry “{entry}” has an empty or “.” path segment.',
+  WSDL_ZIP_ENTRY_DUPLICATE: 'The .zip archive was refused: the entry “{entry}” appears twice.',
+  WSDL_ZIP_ENTRY_SYMLINK: 'The .zip archive was refused: the entry “{entry}” is a symbolic link.',
+  WSDL_ZIP_ENTRY_ENCRYPTED:
+    'The .zip archive was refused: the entry “{entry}” is encrypted (password-protected archives are not supported).',
+  WSDL_ZIP_ENTRY_TOO_LARGE:
+    'The .zip archive was refused: the entry “{entry}” is larger than {limitMb} MB uncompressed.',
+  WSDL_ZIP_ENTRY_BOMB:
+    'The .zip archive was refused: the entry “{entry}” expands more than {ratio} times (a zip bomb?).',
+  WSDL_ZIP_ENTRY_INFLATES:
+    'The .zip archive was refused: the entry “{entry}” inflates past its declared size.',
+  WSDL_ZIP_COMPRESSION:
+    'The .zip archive was refused: an entry uses an unsupported compression method.',
+  WSDL_ZIP_SIZE_MISMATCH:
+    "The .zip archive was refused: an entry's size does not match the archive's directory (damaged or crafted archive).",
   /** `{detail}`: the SOAP library's parse error (English). */
   WSDL_PARSE_FAILED: '“{path}” could not be parsed: {detail}',
   WSDL_NO_SERVICES: '“{path}” defines no service, so there is nothing to import.',
@@ -169,14 +199,29 @@ export interface WsdlRootDetail {
   linkNote?: WsdlLinkNote
 }
 
-/** The English sentence for a code. */
+/**
+ * Params as they may leave main (review of issue #339): a value is a path, a
+ * file name, a parser sentence — or a reference URL out of the WSDL, which can
+ * carry `user:pass@` and `?api_key=…`. Every value goes through the shared
+ * credential scrub (`scrubConnectionText`: URL userinfo and query dropped,
+ * literal credentials of the URL removed) before it reaches a warning, an
+ * error envelope or the English fallback sentence.
+ */
+export function safeWsdlParams(params: WsdlSourceParams): WsdlSourceParams {
+  const out: Record<string, string> = {}
+  for (const [key, value] of Object.entries(params)) out[key] = scrubConnectionText(value, value)
+  return out
+}
+
+/** The English sentence for a code (credentials scrubbed from the params). */
 export function wsdlSourceText(code: WsdlSourceCode, params: WsdlSourceParams = {}): string {
-  return fillTemplate(WSDL_SOURCE_TEXT[code], params)
+  return fillTemplate(WSDL_SOURCE_TEXT[code], safeWsdlParams(params))
 }
 
 export function wsdlSourceIssue(
   code: WsdlSourceCode,
   params: WsdlSourceParams = {},
 ): WsdlSourceIssue {
-  return { code, params, text: wsdlSourceText(code, params) }
+  const safe = safeWsdlParams(params)
+  return { code, params: safe, text: fillTemplate(WSDL_SOURCE_TEXT[code], safe) }
 }

@@ -239,6 +239,59 @@ describe('issue #339 — SOAP editor: Load from file', () => {
     expect(api.soap.parseWsdlFile).not.toHaveBeenCalled()
   })
 
+  it('a project switch during the pick: the WSDL is read for the project of the tab that picked it', async () => {
+    let release: (v: unknown) => void = () => {}
+    api.importExport.pickWsdlSource.mockImplementation(
+      () => new Promise((resolve) => (release = resolve)),
+    )
+    render(<SoapWsdlImport />)
+    fireEvent.click(screen.getByTestId('soap-wsdl-file'))
+    await waitFor(() => expect(api.importExport.pickWsdlSource).toHaveBeenCalled())
+    // The dialog / main is still resolving; the user moves to another project.
+    useWorkspaceStore.setState({ activeProjectId: 'proj-2' })
+    release({ success: true, data: PICK })
+    await waitFor(() => expect(api.soap.parseWsdlFile).toHaveBeenCalled())
+    expect(api.soap.parseWsdlFile).toHaveBeenCalledWith({
+      projectId: 'proj-1',
+      handle: 'h-1',
+      rootId: 'r1',
+    })
+    await waitFor(() => expect(useSoapStore.getState().wsdlFile).toBe(LINK))
+  })
+
+  it('several roots, a project switch before Load: still the picking project and tab', async () => {
+    mockApi({
+      pick: {
+        success: true,
+        data: {
+          ...PICK,
+          roots: [
+            { id: 'ra', path: 'billing.wsdl', services: 1, operations: 1 },
+            { id: 'rb', path: 'calc/service.wsdl', services: 1, operations: 2 },
+          ],
+        },
+      },
+    })
+    render(<SoapWsdlImport />)
+    fireEvent.click(screen.getByTestId('soap-wsdl-file'))
+    const list = await screen.findByTestId('soap-wsdl-root-list')
+    fireEvent.click(within(list).getByTestId('soap-wsdl-root-1'))
+    useWorkspaceStore.setState({ activeProjectId: 'proj-2' })
+    useSoapStore.getState().switchToTab('tab-other')
+    fireEvent.click(screen.getByTestId('soap-wsdl-root-load'))
+    await waitFor(() =>
+      expect(api.soap.parseWsdlFile).toHaveBeenCalledWith({
+        projectId: 'proj-1',
+        handle: 'h-1',
+        rootId: 'rb',
+      }),
+    )
+    await waitFor(() =>
+      expect(useSoapStore.getState()._tabStates.get('tab-soap')?.wsdlFile).toBe(LINK),
+    )
+    expect(useSoapStore.getState().wsdlFile).toBeNull()
+  })
+
   it('a WSDL URL load replaces the file link', async () => {
     useSoapStore.setState({ wsdlFile: LINK, wsdlUrl: 'https://svc.example/calc?wsdl' })
     api.soap.parseWsdl.mockResolvedValue({ success: true, data: PARSE })

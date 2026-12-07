@@ -536,6 +536,44 @@ describe('security matrix: every unsafe reference is refused, listed, and never 
     })
   }
 
+  it('a refused reference URL keeps no credential in a warning (pick, inspect, import, editor parse)', async () => {
+    const secretRef =
+      'https://alice:CRED-CANARY-pw@remote.test/types.xsd?api_key=CRED-CANARY-key&v=1'
+    const dir = freshDir('cred-ref')
+    fs.writeFileSync(
+      path.join(dir, 'svc.wsdl'),
+      fs
+        .readFileSync(path.join(FIX, 'plain/hello.txt'), 'utf8')
+        .replace(
+          '<xsd:element name="SayHello">',
+          `<xsd:import namespace="urn:r" schemaLocation="${secretRef.replace('&', '&amp;')}"/><xsd:element name="SayHello">`,
+        ),
+    )
+    const p = await picked(path.join(dir, 'svc.wsdl'))
+    const detail = await inspect(p.handle, p.roots[0].id)
+    const imported = await importPick(p.handle, p.roots[0].id)
+    const again = await picked(path.join(dir, 'svc.wsdl'))
+    const parsed = (await harness.invoke('wsdl:parseFile', {
+      projectId,
+      handle: again.handle,
+      rootId: again.roots[0].id,
+    })) as Result<EditorParse>
+    expect(parsed.error).toBeUndefined()
+
+    // The warning is still there, naming the host it refused.
+    const remote = detail.data!.warnings.find((w) => w.code === 'WSDL_REF_REMOTE')
+    expect(remote?.params.ref).toContain('remote.test/types.xsd')
+    expect(remote?.text).toContain('remote.test/types.xsd')
+    expect(parsed.data!.issues.some((i) => i.code === 'WSDL_REF_REMOTE')).toBe(true)
+    // `rawWsdl` is the picked file's own text, which the editor keeps in
+    // memory only (the tab snapshot drops it — review of issue #330).
+    const parseOut = { ...parsed, data: { ...parsed.data, rawWsdl: '' } }
+    for (const [what, out] of Object.entries({ pick: p, detail, imported, parseOut })) {
+      expect(JSON.stringify(out), what).not.toContain('CRED-CANARY')
+    }
+    expect(remoteHits).toBe(0)
+  })
+
   it('a .zip entry that climbs out with ".." is refused', async () => {
     const r = await pick(
       writeZip([
@@ -544,7 +582,9 @@ describe('security matrix: every unsafe reference is refused, listed, and never 
       ]),
     )
     expect(r.success).toBe(false)
-    expect(r.errorCode).toBe('WSDL_ZIP_REFUSED')
+    // One code per refusal, the entry as a param: the UI words it (review of issue #339).
+    expect(r.errorCode).toBe('WSDL_ZIP_ENTRY_ESCAPES')
+    expect(r.errorParams).toEqual({ entry: '../evil.xsd' })
     expect(r.error).toMatch(/\.\./)
   })
 
@@ -552,7 +592,7 @@ describe('security matrix: every unsafe reference is refused, listed, and never 
     const wsdl = fs.readFileSync(path.join(FIX, 'plain/hello.txt'))
     const r = await pick(writeZip([{ name: 'hello.wsdl', data: wsdl, declaredSize: 10 }]))
     expect(r.success).toBe(false)
-    expect(r.errorCode).toBe('WSDL_ZIP_REFUSED')
+    expect(r.errorCode).toBe('WSDL_ZIP_SIZE_MISMATCH')
     expect(r.error).toMatch(/size|inflates/)
   })
 
@@ -563,7 +603,8 @@ describe('security matrix: every unsafe reference is refused, listed, and never 
         { name: 'types.xsd', data: '/etc/passwd', externalAttr: unixMode(0o120777) },
       ]),
     )
-    expect(r.errorCode).toBe('WSDL_ZIP_REFUSED')
+    expect(r.errorCode).toBe('WSDL_ZIP_ENTRY_SYMLINK')
+    expect(r.errorParams).toEqual({ entry: 'types.xsd' })
     expect(r.error).toMatch(/symbolic link/)
   })
 
@@ -806,6 +847,14 @@ describe('the pick: dialog, handle', () => {
     ])
     expect(await pick(null, 'folder')).toEqual({ success: true, data: null })
     expect((dialogState.calls[1] as { properties: string[] }).properties).toEqual(['openDirectory'])
+  })
+
+  it('the folder dialog is titled in the UI language (`ui.locale`, as the native prompts are)', async () => {
+    await pick(null, 'folder')
+    expect((dialogState.calls[0] as { title: string }).title).toBe('Import WSDL folder')
+    storeState.values['ui.locale'] = 'tr'
+    await pick(null, 'folder')
+    expect((dialogState.calls[1] as { title: string }).title).toBe('WSDL klasörünü içe aktar')
   })
 
   it('a handle is single-use: inspect leaves it, the import takes it', async () => {

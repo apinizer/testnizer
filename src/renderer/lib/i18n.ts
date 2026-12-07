@@ -1244,7 +1244,42 @@ const translations: Record<Locale, Record<string, string>> = {
     'wsdlSource.WSDL_TOO_MANY_FILES': 'The source holds more than {limit} XML files.',
     'wsdlSource.WSDL_TOO_MANY_BYTES': 'The XML files add up to more than {limitMb} MB.',
     'wsdlSource.WSDL_FILE_TOO_LARGE': '“{path}” is larger than {limitMb} MB.',
-    'wsdlSource.WSDL_ZIP_REFUSED': '{detail}',
+    'wsdlSource.WSDL_ZIP_TOO_LARGE':
+      'The .zip archive was refused: the file is larger than {limitMb} MB.',
+    'wsdlSource.WSDL_ZIP_NOT_ZIP': 'The file is not a .zip archive.',
+    'wsdlSource.WSDL_ZIP_DAMAGED':
+      'The file is not a readable .zip archive (it is damaged or incomplete).',
+    'wsdlSource.WSDL_ZIP_UNREADABLE': 'The .zip archive could not be read ({detail}).',
+    'wsdlSource.WSDL_ZIP_TOO_MANY_ENTRIES':
+      'The .zip archive was refused: it holds more than {limit} entries.',
+    'wsdlSource.WSDL_ZIP_TOO_MANY_BYTES':
+      'The .zip archive was refused: its entries add up to more than {limitMb} MB uncompressed.',
+    'wsdlSource.WSDL_ZIP_ENTRY_NUL':
+      'The .zip archive was refused: the entry “{entry}” contains a NUL character.',
+    'wsdlSource.WSDL_ZIP_ENTRY_BACKSLASH':
+      'The .zip archive was refused: the entry “{entry}” contains a backslash.',
+    'wsdlSource.WSDL_ZIP_ENTRY_ABSOLUTE':
+      'The .zip archive was refused: the entry “{entry}” is an absolute path.',
+    'wsdlSource.WSDL_ZIP_ENTRY_ESCAPES':
+      'The .zip archive was refused: the entry “{entry}” climbs out of the archive with “..”.',
+    'wsdlSource.WSDL_ZIP_ENTRY_EMPTY_SEGMENT':
+      'The .zip archive was refused: the entry “{entry}” has an empty or “.” path segment.',
+    'wsdlSource.WSDL_ZIP_ENTRY_DUPLICATE':
+      'The .zip archive was refused: the entry “{entry}” appears twice.',
+    'wsdlSource.WSDL_ZIP_ENTRY_SYMLINK':
+      'The .zip archive was refused: the entry “{entry}” is a symbolic link.',
+    'wsdlSource.WSDL_ZIP_ENTRY_ENCRYPTED':
+      'The .zip archive was refused: the entry “{entry}” is encrypted (password-protected archives are not supported).',
+    'wsdlSource.WSDL_ZIP_ENTRY_TOO_LARGE':
+      'The .zip archive was refused: the entry “{entry}” is larger than {limitMb} MB uncompressed.',
+    'wsdlSource.WSDL_ZIP_ENTRY_BOMB':
+      'The .zip archive was refused: the entry “{entry}” expands more than {ratio} times (a zip bomb?).',
+    'wsdlSource.WSDL_ZIP_ENTRY_INFLATES':
+      'The .zip archive was refused: the entry “{entry}” inflates past its declared size.',
+    'wsdlSource.WSDL_ZIP_COMPRESSION':
+      'The .zip archive was refused: an entry uses an unsupported compression method.',
+    'wsdlSource.WSDL_ZIP_SIZE_MISMATCH':
+      "The .zip archive was refused: an entry's size does not match the archive's directory (damaged or crafted archive).",
     'wsdlSource.WSDL_PARSE_FAILED': '“{path}” could not be parsed: {detail}',
     'wsdlSource.WSDL_NO_SERVICES': '“{path}” defines no service, so there is nothing to import.',
     'wsdlSource.WSDL_PICK_EXPIRED': 'The picked WSDL expired. Pick it again.',
@@ -6391,7 +6426,40 @@ const translations: Record<Locale, Record<string, string>> = {
     'wsdlSource.WSDL_TOO_MANY_BYTES':
       'XML dosyalarının toplam boyutu {limitMb} MB sınırını aşıyor.',
     'wsdlSource.WSDL_FILE_TOO_LARGE': '“{path}”, {limitMb} MB sınırından büyük.',
-    'wsdlSource.WSDL_ZIP_REFUSED': '{detail}',
+    'wsdlSource.WSDL_ZIP_TOO_LARGE': '.zip arşivi reddedildi: dosya {limitMb} MB sınırından büyük.',
+    'wsdlSource.WSDL_ZIP_NOT_ZIP': 'Dosya bir .zip arşivi değil.',
+    'wsdlSource.WSDL_ZIP_DAMAGED': 'Dosya okunabilir bir .zip arşivi değil (bozuk ya da eksik).',
+    'wsdlSource.WSDL_ZIP_UNREADABLE': '.zip arşivi okunamadı ({detail}).',
+    'wsdlSource.WSDL_ZIP_TOO_MANY_ENTRIES':
+      '.zip arşivi reddedildi: {limit} adetten fazla girdi içeriyor.',
+    'wsdlSource.WSDL_ZIP_TOO_MANY_BYTES':
+      '.zip arşivi reddedildi: girdilerin açılmış toplam boyutu {limitMb} MB sınırını aşıyor.',
+    'wsdlSource.WSDL_ZIP_ENTRY_NUL':
+      '.zip arşivi reddedildi: “{entry}” girdisi NUL karakteri içeriyor.',
+    'wsdlSource.WSDL_ZIP_ENTRY_BACKSLASH':
+      '.zip arşivi reddedildi: “{entry}” girdisi ters eğik çizgi içeriyor.',
+    'wsdlSource.WSDL_ZIP_ENTRY_ABSOLUTE':
+      '.zip arşivi reddedildi: “{entry}” girdisi mutlak bir yol.',
+    'wsdlSource.WSDL_ZIP_ENTRY_ESCAPES':
+      '.zip arşivi reddedildi: “{entry}” girdisi “..” ile arşivin dışına çıkıyor.',
+    'wsdlSource.WSDL_ZIP_ENTRY_EMPTY_SEGMENT':
+      '.zip arşivi reddedildi: “{entry}” girdisinin yolunda boş ya da “.” bir parça var.',
+    'wsdlSource.WSDL_ZIP_ENTRY_DUPLICATE':
+      '.zip arşivi reddedildi: “{entry}” girdisi iki kez geçiyor.',
+    'wsdlSource.WSDL_ZIP_ENTRY_SYMLINK':
+      '.zip arşivi reddedildi: “{entry}” girdisi bir sembolik bağlantı.',
+    'wsdlSource.WSDL_ZIP_ENTRY_ENCRYPTED':
+      '.zip arşivi reddedildi: “{entry}” girdisi şifreli (parola korumalı arşivler desteklenmiyor).',
+    'wsdlSource.WSDL_ZIP_ENTRY_TOO_LARGE':
+      '.zip arşivi reddedildi: “{entry}” girdisi açıldığında {limitMb} MB sınırından büyük.',
+    'wsdlSource.WSDL_ZIP_ENTRY_BOMB':
+      '.zip arşivi reddedildi: “{entry}” girdisi {ratio} kattan fazla genişliyor (zip bombası olabilir).',
+    'wsdlSource.WSDL_ZIP_ENTRY_INFLATES':
+      '.zip arşivi reddedildi: “{entry}” girdisi açıldığında bildirilen boyutunu aşıyor.',
+    'wsdlSource.WSDL_ZIP_COMPRESSION':
+      '.zip arşivi reddedildi: bir girdi desteklenmeyen bir sıkıştırma yöntemi kullanıyor.',
+    'wsdlSource.WSDL_ZIP_SIZE_MISMATCH':
+      '.zip arşivi reddedildi: bir girdinin boyutu arşivin dizinindeki boyutla uyuşmuyor (bozuk ya da özel hazırlanmış arşiv).',
     'wsdlSource.WSDL_PARSE_FAILED': '“{path}” ayrıştırılamadı: {detail}',
     'wsdlSource.WSDL_NO_SERVICES':
       '“{path}” hiçbir servis tanımlamıyor, içe aktarılacak bir şey yok.',

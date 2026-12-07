@@ -46,17 +46,35 @@ export function showSoapWsdlError(owner: string | null, message: string): void {
 }
 
 /**
+ * The tab a WSDL load started on and the project that tab belongs to, read
+ * together before the first await (review of issue #339): the project decides
+ * the Working directory the link is computed against, and a project switch
+ * during the pick must not compute tab A's link against project B.
+ */
+export interface SoapWsdlOrigin {
+  tabId: string | null
+  projectId: string
+}
+
+export function soapWsdlOrigin(): SoapWsdlOrigin {
+  return {
+    tabId: useSoapStore.getState()._currentTabId,
+    projectId: useWorkspaceStore.getState().activeProjectId ?? '',
+  }
+}
+
+/**
  * Load a picked root into the tab that picked it: the operations (first one
  * selected, its envelope in the body — what a WSDL URL load does), the link
  * or its note. The URL is cleared: the WSDL now comes from the file. Returns
  * the coded warnings (refused / remote references) for the caller to show.
  */
 export async function loadSoapWsdlFile(
-  owner: string | null,
+  origin: SoapWsdlOrigin,
   handle: string,
   rootId: string | undefined,
 ): Promise<{ ok: boolean; issues: WsdlSourceIssue[] }> {
-  const projectId = useWorkspaceStore.getState().activeProjectId ?? ''
+  const { tabId: owner, projectId } = origin
   patch(owner, { isLoading: true, parseError: null })
   try {
     const res = await window.api?.soap?.parseWsdlFile({ projectId, handle, rootId })
@@ -96,11 +114,10 @@ export async function loadSoapWsdlFile(
  * in place and a coded error on the tab (`wsdlLinkError`). Not an edit.
  */
 export async function reloadSoapWsdlLink(): Promise<void> {
-  const owner = useSoapStore.getState()._currentTabId
+  const { tabId: owner, projectId } = soapWsdlOrigin()
   const start = readTabSlice<TabSoapState, SoapStore>(useSoapStore, owner)
   if (!start || start.wsdlUrl.trim() || !start.wsdlFile) return
   const link = start.wsdlFile
-  const projectId = useWorkspaceStore.getState().activeProjectId ?? ''
   patch(owner, { isLoading: true, wsdlLinkError: null })
   try {
     const res = await window.api?.soap?.parseWsdlLink({ projectId, link })

@@ -23,9 +23,6 @@ import {
 const placeholders = (s: string): string[] =>
   [...s.matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((m) => m[1]).sort()
 
-/** Codes whose whole text is another component's English sentence. */
-const PASS_THROUGH = new Set(['WSDL_ZIP_REFUSED'])
-
 afterEach(() => setLocale('en'))
 
 describe('every WSDL source code has EN and TR text', () => {
@@ -37,7 +34,7 @@ describe('every WSDL source code has EN and TR text', () => {
       expect(t(key)).toBe(WSDL_SOURCE_TEXT[code])
       setLocale('tr')
       const tr = t(key)
-      if (!PASS_THROUGH.has(code)) expect(tr).not.toBe(WSDL_SOURCE_TEXT[code])
+      expect(tr).not.toBe(WSDL_SOURCE_TEXT[code])
       expect(placeholders(tr)).toEqual(placeholders(WSDL_SOURCE_TEXT[code]))
     })
   }
@@ -87,6 +84,20 @@ describe('wording a coded message', () => {
       wsdlIssueText({ code: 'WSDL_NEW_ONE' as never, params: {}, text: 'As main wrote it' }),
     ).toBe('As main wrote it')
     expect(wsdlFailureText({ error: 'Plain error', errorCode: 'NOPE' })).toBe('Plain error')
+  })
+
+  it('an unsafe .zip is refused in the UI language (review of issue #339)', () => {
+    const failure = {
+      error:
+        'The .zip archive was refused: the entry "../evil.xsd" climbs out of the archive with "..".',
+      errorCode: 'WSDL_ZIP_ENTRY_ESCAPES',
+      errorParams: { entry: '../evil.xsd' },
+    }
+    setLocale('tr')
+    const tr = wsdlFailureText(failure)
+    expect(tr).toContain('../evil.xsd')
+    expect(tr).not.toContain('refused')
+    expect(tr).not.toBe(failure.error)
   })
 
   it('a failed result: its code worded, else its error, else nothing', () => {

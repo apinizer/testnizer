@@ -16,6 +16,7 @@ import path from 'path'
 import {
   type WsdlLinkNote,
   type WsdlRootDetail,
+  type WsdlSourceCode,
   type WsdlSourcePick,
 } from '../../../shared/wsdl-source'
 import { assertNotFolder } from '../../lib/open-dialog'
@@ -25,7 +26,14 @@ import { InputDocumentError } from '../../../shared/bounded-document'
 import { createHandleStore } from '../archive/handle-store'
 import { folderSource, readFileHead } from '../archive/entry-source'
 import { SOURCE_LIMITS, type SourceLimits } from '../archive/limits'
-import { checkArchiveSize, readZipEntries, unwrapSingleTopFolder, zipSource } from '../archive/zip'
+import {
+  checkArchiveSize,
+  readZipEntries,
+  unwrapSingleTopFolder,
+  ZipArchiveError,
+  zipSource,
+  type ZipFailureKind,
+} from '../archive/zip'
 import { WsdlSourceError } from './errors'
 import { lazyEntries, listedEntries } from './entries'
 import {
@@ -48,6 +56,29 @@ export const WSDL_FILE_FILTERS = [
   { name: 'WSDL files', extensions: ['wsdl', 'xml', 'txt', 'zip'] },
   { name: 'All Files', extensions: ['*'] },
 ]
+
+/** The .zip reader's refusal → the code the UI words. */
+const ZIP_FAILURE_CODE: Readonly<Record<ZipFailureKind, WsdlSourceCode>> = {
+  archiveTooLarge: 'WSDL_ZIP_TOO_LARGE',
+  notZip: 'WSDL_ZIP_NOT_ZIP',
+  damaged: 'WSDL_ZIP_DAMAGED',
+  unreadable: 'WSDL_ZIP_UNREADABLE',
+  tooManyEntries: 'WSDL_ZIP_TOO_MANY_ENTRIES',
+  tooManyBytes: 'WSDL_ZIP_TOO_MANY_BYTES',
+  entryNul: 'WSDL_ZIP_ENTRY_NUL',
+  entryBackslash: 'WSDL_ZIP_ENTRY_BACKSLASH',
+  entryAbsolute: 'WSDL_ZIP_ENTRY_ABSOLUTE',
+  entryEscapes: 'WSDL_ZIP_ENTRY_ESCAPES',
+  entryEmptySegment: 'WSDL_ZIP_ENTRY_EMPTY_SEGMENT',
+  entryDuplicate: 'WSDL_ZIP_ENTRY_DUPLICATE',
+  entrySymlink: 'WSDL_ZIP_ENTRY_SYMLINK',
+  entryEncrypted: 'WSDL_ZIP_ENTRY_ENCRYPTED',
+  entryTooLarge: 'WSDL_ZIP_ENTRY_TOO_LARGE',
+  entryBomb: 'WSDL_ZIP_ENTRY_BOMB',
+  entryInflates: 'WSDL_ZIP_ENTRY_INFLATES',
+  compression: 'WSDL_ZIP_COMPRESSION',
+  sizeMismatch: 'WSDL_ZIP_SIZE_MISMATCH',
+}
 
 /** A picked file (a WSDL or a .zip) or folder → its root WSDLs, parsed. */
 export async function readPickedWsdl(
@@ -86,8 +117,12 @@ export async function readPickedWsdl(
       checkArchiveSize(st.size)
       files = unwrapSingleTopFolder(await readZipEntries(fs.readFileSync(pickedPath)))
     } catch (e) {
+      // One code per refusal, worded in the UI language (review of issue #339).
+      if (e instanceof ZipArchiveError) {
+        throw new WsdlSourceError(ZIP_FAILURE_CODE[e.kind], e.params)
+      }
       if (e instanceof InputDocumentError) {
-        throw new WsdlSourceError('WSDL_ZIP_REFUSED', { detail: e.message })
+        throw new WsdlSourceError('WSDL_ZIP_UNREADABLE', { detail: e.message })
       }
       throw e
     }
