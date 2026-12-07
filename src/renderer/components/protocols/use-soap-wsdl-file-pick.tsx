@@ -2,23 +2,29 @@ import { useState } from 'react'
 import { t } from '../../lib/i18n'
 import { formatCount } from '../../lib/plural'
 import { toast } from '../../lib/toast'
-import { initialWsdlRoot, needsRootChoice } from '../../lib/wsdl-pick'
+import { needsRootChoice } from '../../lib/wsdl-pick'
 import { wsdlFailureText, wsdlIssueText } from '../../lib/wsdl-source-text'
 import {
+  chooseSoapWsdlRoot,
+  confirmSoapWsdlChoice,
+  dropSoapWsdlChoice,
+  holdSoapWsdlChoice,
   loadSoapWsdlFile,
   showSoapWsdlError,
   soapWsdlOrigin,
-  type SoapWsdlOrigin,
 } from '../../lib/soap-wsdl-file'
+import { useSoapStore } from '../../stores/soap.store'
 import type { WsdlSourceIssue, WsdlSourcePick } from '../../../shared/wsdl-source'
 
 /**
  * The SOAP editor's "Load from file" (issue #339): the Import modal's
  * dialog and resolver (`pickWsdlSource`), then `soap.parseWsdlFile` for the
  * chosen root. A file or .zip with several root WSDLs waits for the user's
- * choice (`pending`); a pick that is never loaded just expires in main.
- * The tab and project the pick started in (`soapWsdlOrigin`) are read once,
- * before the dialog, and the load — now or after the choice — goes there.
+ * choice — on the tab that picked it (`wsdlFileChoice` in its slice), so a
+ * tab switch, which remounts the editor, keeps it; a pick that is never
+ * loaded just expires in main. The tab and project the pick started in
+ * (`soapWsdlOrigin`) are read once, before the dialog, and the load — now or
+ * after the choice — goes there.
  */
 export function useSoapWsdlFilePick(): {
   pending: WsdlSourcePick | null
@@ -29,17 +35,8 @@ export function useSoapWsdlFilePick(): {
   confirm: () => Promise<void>
   cancel: () => void
 } {
-  const [pending, setPending] = useState<{ pick: WsdlSourcePick; origin: SoapWsdlOrigin } | null>(
-    null,
-  )
-  const [rootId, setRootId] = useState<string | null>(null)
+  const choice = useSoapStore((s) => s.wsdlFileChoice)
   const [picking, setPicking] = useState(false)
-
-  async function load(origin: SoapWsdlOrigin, p: WsdlSourcePick, id: string): Promise<void> {
-    setPending(null)
-    const out = await loadSoapWsdlFile(origin, p.handle, id)
-    if (out.ok && out.issues.length > 0) warnIssues(out.issues)
-  }
 
   async function pick(): Promise<void> {
     const origin = soapWsdlOrigin()
@@ -54,13 +51,12 @@ export function useSoapWsdlFilePick(): {
       if (!res.data) return // dialog dismissed
       const p = res.data
       if (needsRootChoice(p)) {
-        setPending({ pick: p, origin })
-        setRootId(initialWsdlRoot(p.roots))
+        holdSoapWsdlChoice(origin, p)
         return
       }
       const root = p.roots[0]
       if (root?.error) showSoapWsdlError(owner, wsdlIssueText(root.error))
-      else if (root) await load(origin, p, root.id)
+      else if (root) warnIssues((await loadSoapWsdlFile(origin, p.handle, root.id)).issues)
     } catch (e) {
       showSoapWsdlError(owner, (e as Error).message || t('soap.wsdlFile.loadFailed'))
     } finally {
@@ -69,22 +65,24 @@ export function useSoapWsdlFilePick(): {
   }
 
   async function confirm(): Promise<void> {
-    if (pending && rootId) await load(pending.origin, pending.pick, rootId)
+    const out = await confirmSoapWsdlChoice()
+    if (out?.ok) warnIssues(out.issues)
   }
 
   return {
-    pending: pending?.pick ?? null,
-    rootId,
-    setRootId,
+    pending: choice?.pick ?? null,
+    rootId: choice?.rootId ?? null,
+    setRootId: chooseSoapWsdlRoot,
     picking,
     pick,
     confirm,
-    cancel: () => setPending(null),
+    cancel: dropSoapWsdlChoice,
   }
 }
 
 /** Refused / remote references of a loaded WSDL: never dropped silently. */
 function warnIssues(issues: WsdlSourceIssue[]): void {
+  if (issues.length === 0) return
   toast.warning(
     formatCount(
       issues.length,

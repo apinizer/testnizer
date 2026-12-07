@@ -41,7 +41,7 @@ import {
 } from '../../shared/soap-transport'
 import { isWsSecurityEnabled, resolveWsSecurityVariables } from '../../shared/soap-wsse'
 import { SOAP_MANUAL_SAMPLE } from '../../shared/soap-meta'
-import type { WsdlLinkNote, WsdlSourceIssue } from '../../shared/wsdl-source'
+import type { WsdlLinkNote, WsdlSourceIssue, WsdlSourcePick } from '../../shared/wsdl-source'
 import { t } from '../lib/i18n'
 
 /**
@@ -65,6 +65,18 @@ interface SoapEndpointMeta {
   exampleResponse?: string
 }
 
+/**
+ * A picked WSDL file or .zip with several root WSDLs, waiting for the user's
+ * choice (issue #339): main's one-time handle and the roots (`pick`), the
+ * project the pick started in (its Working directory decides the link) and
+ * the root chosen so far.
+ */
+export interface SoapWsdlChoice {
+  pick: WsdlSourcePick
+  projectId: string
+  rootId: string | null
+}
+
 /** Snapshot of SOAP state for per-tab caching */
 export interface TabSoapState extends WithheldState {
   wsdlUrl: string
@@ -78,6 +90,14 @@ export interface TabSoapState extends WithheldState {
   wsdlFileNote: WsdlLinkNote | null
   /** Reloading through `wsdlFile` failed (coded, worded by the editor). */
   wsdlLinkError: WsdlSourceIssue | null
+  /**
+   * The root chooser of "Load from file", open on this tab. In the slice, not
+   * in the editor component: Workbench remounts the editor on a tab switch,
+   * and leaving the tab must not lose the choice — nor show it on another
+   * tab. Never stored or copied (`idleSoap`): main's handle is one-time and
+   * expires.
+   */
+  wsdlFileChoice: SoapWsdlChoice | null
   parsedWsdl: WsdlParseResult | null
   /** A WSDL parse started on this tab is in flight. */
   isLoading: boolean
@@ -110,6 +130,7 @@ export interface SoapStore extends WithheldState {
   wsdlFile: string | null
   wsdlFileNote: WsdlLinkNote | null
   wsdlLinkError: WsdlSourceIssue | null
+  wsdlFileChoice: SoapWsdlChoice | null
   parsedWsdl: WsdlParseResult | null
   isLoading: boolean
   parseError: string | null
@@ -212,6 +233,7 @@ function extractSoapTabState(s: SoapStore): TabSoapState {
     wsdlFile: s.wsdlFile,
     wsdlFileNote: s.wsdlFileNote,
     wsdlLinkError: s.wsdlLinkError,
+    wsdlFileChoice: s.wsdlFileChoice,
     parsedWsdl: s.parsedWsdl,
     isLoading: s.isLoading,
     parseError: s.parseError,
@@ -238,6 +260,7 @@ function emptySoapTabState(): TabSoapState {
     wsdlFile: null,
     wsdlFileNote: null,
     wsdlLinkError: null,
+    wsdlFileChoice: null,
     parsedWsdl: null,
     isLoading: false,
     parseError: null,
@@ -388,9 +411,9 @@ function portSelection(port: WsdlPort, tabUrl: string): Partial<TabSoapState> {
   }
 }
 
-/** What is stored and what Duplicate Tab copies: the slice without a parse in flight. */
+/** What is stored and what Duplicate Tab copies: the slice without a parse in flight or a pending root choice. */
 function idleSoap(st: TabSoapState): TabSoapState {
-  return { ...st, isLoading: false, parseError: null, wsdlLinkError: null }
+  return { ...st, isLoading: false, parseError: null, wsdlLinkError: null, wsdlFileChoice: null }
 }
 
 const STORAGE_KEY = 'testnizer-soap'
@@ -453,6 +476,7 @@ export const useSoapStore = create<SoapStore>((set, get) => ({
     persisted.current.manualOperationNamespace ?? SOAP_MANUAL_SAMPLE.operationNamespace,
   // Transient — never restored
   isLoading: false,
+  wsdlFileChoice: null,
   parseError: null,
   _inflightByTab: {},
   _tabStates: persisted._tabStates,
@@ -504,6 +528,7 @@ export const useSoapStore = create<SoapStore>((set, get) => ({
           wsdlFile: null,
           wsdlFileNote: null,
           wsdlLinkError: null,
+          wsdlFileChoice: null,
           ...(svc ? { selectedService: svc.name } : {}),
           ...(port ? { selectedPort: port.name, endpointUrl: port.endpointUrl } : {}),
           ...(op

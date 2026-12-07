@@ -18,6 +18,7 @@ import {
   flattenSchema,
   useSoapStore,
   type SoapStore,
+  type SoapWsdlChoice,
   type TabSoapState,
 } from '../stores/soap.store'
 import { useTabsStore } from '../stores/tabs.store'
@@ -27,7 +28,8 @@ import { patchTabSlice, readTabSlice } from './tab-slice'
 import { t } from './i18n'
 import { wsdlFailureIssue, wsdlFailureText } from './wsdl-source-text'
 import type { WsdlParseResult } from '../types'
-import type { WsdlSourceIssue } from '../../shared/wsdl-source'
+import type { WsdlSourceIssue, WsdlSourcePick } from '../../shared/wsdl-source'
+import { initialWsdlRoot } from './wsdl-pick'
 
 const patch = (owner: string | null, p: Partial<TabSoapState>): void =>
   patchTabSlice<TabSoapState, SoapStore>(useSoapStore, owner, p)
@@ -105,6 +107,50 @@ export async function loadSoapWsdlFile(
     showSoapWsdlError(owner, (e as Error).message || t('soap.wsdlFile.loadFailed'))
     return { ok: false, issues: [] }
   }
+}
+
+// ─── Several roots: the choice waits on its tab ─────────────────────────
+// The chooser's state is the owner tab's `wsdlFileChoice`: Workbench remounts
+// the editor on a tab switch, so component state would lose it; another tab
+// never shows it (its slice has none).
+
+/** A pick with several roots: the owner tab shows the chooser (the only importable root preselected). */
+export function holdSoapWsdlChoice(origin: SoapWsdlOrigin, pick: WsdlSourcePick): void {
+  const choice: SoapWsdlChoice = {
+    pick,
+    projectId: origin.projectId,
+    rootId: initialWsdlRoot(pick.roots),
+  }
+  patch(origin.tabId, { wsdlFileChoice: choice })
+}
+
+/** The root the user picked in the chooser on screen. */
+export function chooseSoapWsdlRoot(rootId: string): void {
+  const { wsdlFileChoice: choice } = useSoapStore.getState()
+  if (choice) useSoapStore.setState({ wsdlFileChoice: { ...choice, rootId } })
+}
+
+/** Cancel: the chooser on screen closes (main's handle just expires). */
+export function dropSoapWsdlChoice(): void {
+  useSoapStore.setState({ wsdlFileChoice: null })
+}
+
+/**
+ * Load the chosen root into the tab on screen — the tab the choice belongs to
+ * — for the project the pick started in. `null` when there is nothing to load.
+ */
+export async function confirmSoapWsdlChoice(): Promise<{
+  ok: boolean
+  issues: WsdlSourceIssue[]
+} | null> {
+  const { wsdlFileChoice: choice, _currentTabId: owner } = useSoapStore.getState()
+  if (!choice?.rootId) return null
+  patch(owner, { wsdlFileChoice: null })
+  return loadSoapWsdlFile(
+    { tabId: owner, projectId: choice.projectId },
+    choice.pick.handle,
+    choice.rootId,
+  )
 }
 
 /**

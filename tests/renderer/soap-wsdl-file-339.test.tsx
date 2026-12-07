@@ -72,6 +72,15 @@ const PICK = {
   warnings: [],
 }
 
+/** A .zip-like pick with two root WSDLs: the user has to choose. */
+const TWO_ROOTS = {
+  ...PICK,
+  roots: [
+    { id: 'ra', path: 'billing.wsdl', services: 1, operations: 1 },
+    { id: 'rb', path: 'calc/service.wsdl', services: 1, operations: 2 },
+  ],
+}
+
 const tab = {
   id: 'tab-soap',
   name: 'Add',
@@ -260,24 +269,12 @@ describe('issue #339 — SOAP editor: Load from file', () => {
   })
 
   it('several roots, a project switch before Load: still the picking project and tab', async () => {
-    mockApi({
-      pick: {
-        success: true,
-        data: {
-          ...PICK,
-          roots: [
-            { id: 'ra', path: 'billing.wsdl', services: 1, operations: 1 },
-            { id: 'rb', path: 'calc/service.wsdl', services: 1, operations: 2 },
-          ],
-        },
-      },
-    })
+    mockApi({ pick: { success: true, data: TWO_ROOTS } })
     render(<SoapWsdlImport />)
     fireEvent.click(screen.getByTestId('soap-wsdl-file'))
     const list = await screen.findByTestId('soap-wsdl-root-list')
     fireEvent.click(within(list).getByTestId('soap-wsdl-root-1'))
     useWorkspaceStore.setState({ activeProjectId: 'proj-2' })
-    useSoapStore.getState().switchToTab('tab-other')
     fireEvent.click(screen.getByTestId('soap-wsdl-root-load'))
     await waitFor(() =>
       expect(api.soap.parseWsdlFile).toHaveBeenCalledWith({
@@ -286,10 +283,48 @@ describe('issue #339 — SOAP editor: Load from file', () => {
         rootId: 'rb',
       }),
     )
+    await waitFor(() => expect(useSoapStore.getState().wsdlFile).toBe(LINK))
+  })
+
+  it('the root choice belongs to its tab: away (the editor unmounts) and back keeps it, no other tab sees it', async () => {
+    mockApi({ pick: { success: true, data: TWO_ROOTS } })
+    const first = render(<SoapWsdlImport />)
+    fireEvent.click(screen.getByTestId('soap-wsdl-file'))
+    const list = await screen.findByTestId('soap-wsdl-root-list')
+    fireEvent.click(within(list).getByTestId('soap-wsdl-root-1'))
+
+    // Workbench remounts the editor on a tab switch.
+    first.unmount()
+    useSoapStore.getState().switchToTab('tab-other')
+    const other = render(<SoapWsdlImport />)
+    expect(screen.queryByTestId('soap-wsdl-root-panel')).toBeNull()
+    // Duplicate Tab does not copy a pending choice (main's handle is one-time).
+    useSoapStore.getState().cloneTabState('tab-soap', 'tab-copy')
+    other.unmount()
+    useSoapStore.getState().switchToTab('tab-copy')
+    const copy = render(<SoapWsdlImport />)
+    expect(screen.queryByTestId('soap-wsdl-root-panel')).toBeNull()
+    // Nor does the tab snapshot in localStorage.
+    expect(window.localStorage.getItem('testnizer-soap') ?? '').not.toContain('"h-1"')
+    copy.unmount()
+
+    useSoapStore.getState().switchToTab('tab-soap')
+    render(<SoapWsdlImport />)
+    const again = await screen.findByTestId('soap-wsdl-root-list')
+    expect(within(again).getByTestId('soap-wsdl-root-0')).toHaveTextContent('billing.wsdl')
+    expect(within(again).getByTestId('soap-wsdl-root-1')).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByTestId('soap-wsdl-root-load'))
     await waitFor(() =>
-      expect(useSoapStore.getState()._tabStates.get('tab-soap')?.wsdlFile).toBe(LINK),
+      expect(api.soap.parseWsdlFile).toHaveBeenCalledWith({
+        projectId: 'proj-1',
+        handle: 'h-1',
+        rootId: 'rb',
+      }),
     )
-    expect(useSoapStore.getState().wsdlFile).toBeNull()
+    await waitFor(() => expect(useSoapStore.getState().wsdlFile).toBe(LINK))
+    await waitFor(() => expect(screen.queryByTestId('soap-wsdl-root-panel')).toBeNull())
+    expect(useSoapStore.getState()._tabStates.get('tab-other')?.wsdlFile ?? null).toBeNull()
+    expect(useSoapStore.getState()._tabStates.get('tab-copy')?.wsdlFile ?? null).toBeNull()
   })
 
   it('a WSDL URL load replaces the file link', async () => {
