@@ -45,6 +45,8 @@ export interface WsdlPort {
 export interface WsdlOperation {
   name: string
   soapAction: string
+  /** Namespace of the request element — what Manual's "Generate Envelope" needs. */
+  namespace?: string
   inputSchema: Record<string, unknown>
   outputSchema: Record<string, unknown>
   exampleRequest: string
@@ -456,6 +458,7 @@ async function parseWsdlFrom(
         operations.push({
           name: opName,
           soapAction,
+          ...(opNamespace ? { namespace: opNamespace } : {}),
           inputSchema,
           outputSchema,
           exampleRequest,

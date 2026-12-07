@@ -105,6 +105,7 @@ import type {
 } from '../import/postman/types'
 import { extractPath, genKvId } from '../import/postman/normalize'
 import { importedGrpcMetadata } from '../../shared/grpc-import-meta'
+import { importedSoapRowMeta } from '../../shared/soap-meta'
 import {
   insomniaEnvRows,
   writeInsomniaBaseEnvironment,
@@ -4922,34 +4923,26 @@ async function importWsdl(payload: {
           const endpointId = randomUUID()
           const endpointUrl = port.endpointUrl || parsed.endpointUrl
 
+          // Exactly what the SOAP editor saves (issue #330): `metadata.soap`
+          // through its writer, WSDL mode, this operation selected. No
+          // Content-Type / SOAPAction rows: Send and Run derive them from the
+          // block (`soap-transport.ts`), and a stored row would win over the
+          // operation the user picks later.
           const requestSchema = JSON.stringify({
             method: 'POST',
             url: endpointUrl,
-            headers: [
-              {
-                id: randomUUID(),
-                key: 'Content-Type',
-                value:
-                  parsed.soapVersion === 'soap12'
-                    ? 'application/soap+xml; charset=utf-8'
-                    : 'text/xml; charset=utf-8',
-                enabled: true,
-              },
-              { id: randomUUID(), key: 'SOAPAction', value: operation.soapAction, enabled: true },
-            ],
+            headers: [],
             body: { type: 'xml', content: operation.exampleRequest },
-            soap: {
-              wsdlUrl: payload.wsdlUrl || '',
-              serviceName: service.name,
-              portName: port.name,
-              operationName: operation.name,
-              soapAction: operation.soapAction,
-              soapVersion: parsed.soapVersion,
-              endpointUrl,
-              inputSchema: operation.inputSchema,
-              outputSchema: operation.outputSchema,
-              exampleRequest: operation.exampleRequest,
-              exampleResponse: operation.exampleResponse,
+            metadata: {
+              soap: importedSoapRowMeta({
+                wsdlUrl: payload.wsdlUrl || '',
+                serviceName: service.name,
+                portName: port.name,
+                operation,
+                soapVersion: parsed.soapVersion,
+                endpointUrl,
+                rawXml: operation.exampleRequest,
+              }),
             },
           })
 
@@ -5402,32 +5395,27 @@ async function importSoapUi(payload: {
             warnings.push(`Endpoint URL missing for ${iface.name}/${op.name}/${call.name}`)
           }
 
+          // The SOAP editor's block, like the WSDL import (issue #330). SoapUI
+          // calls are SOAP 1.1 here (`text/xml`), as before.
           const requestSchema = JSON.stringify({
             method: 'POST',
             url: call.endpointUrl,
-            headers: [
-              {
-                id: randomUUID(),
-                key: 'Content-Type',
-                value: 'text/xml; charset=utf-8',
-                enabled: true,
-              },
-              {
-                id: randomUUID(),
-                key: 'SOAPAction',
-                value: op.soapAction || call.soapAction || '',
-                enabled: true,
-              },
-            ],
+            headers: [],
             body: { type: 'xml', content: call.rawXml },
-            soap: {
-              wsdlUrl: iface.definition,
-              serviceName: iface.name,
-              operationName: op.name,
-              soapAction: op.soapAction || call.soapAction || '',
-              endpointUrl: call.endpointUrl,
-              rawXml: call.rawXml,
-              contentType: 'text/xml; charset=utf-8',
+            metadata: {
+              soap: importedSoapRowMeta({
+                wsdlUrl: iface.definition,
+                serviceName: iface.name,
+                portName: null,
+                operation: {
+                  name: op.name,
+                  soapAction: op.soapAction || call.soapAction || '',
+                  exampleRequest: call.rawXml,
+                },
+                soapVersion: 'soap11',
+                endpointUrl: call.endpointUrl,
+                rawXml: call.rawXml,
+              }),
             },
           })
 

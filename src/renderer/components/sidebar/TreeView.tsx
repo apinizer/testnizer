@@ -5,7 +5,6 @@ import { useBranchStore } from '../../stores/branch.store'
 import { useRequestStore } from '../../stores/request.store'
 import { useResponseStore } from '../../stores/response.store'
 import { useTabsStore } from '../../stores/tabs.store'
-import { useSoapStore } from '../../stores/soap.store'
 import type {
   TreeNode as TreeNodeType,
   HttpMethod,
@@ -13,7 +12,6 @@ import type {
   KeyValuePair,
   RequestBody,
   AuthConfig,
-  TestAssertion,
 } from '../../types'
 import TreeNodeComponent, { type DragPayload, type DropPosition } from './TreeNode'
 import DeleteConfirmDialog from '../modals/DeleteConfirmDialog'
@@ -22,12 +20,17 @@ import CreateSuiteFromFolderModal from '../modals/CreateSuiteFromFolderModal'
 import { collectRequestIds } from '../../lib/folder-request-selection'
 import { createMockFromRequests, type MockFromFolderApi } from '../mock/mock-from-folder'
 import { toastMockImportResult } from '../mock/mock-import-file'
-import { protocolMetadataOf } from '../../../shared/grpc-import-meta'
 import { toast } from '../../lib/toast'
 import { t } from '../../lib/i18n'
 import { defaultRequestFor } from '../../lib/endpoint-name'
 import { openFolderRunner } from '../../lib/open-runner-tab'
-import { openEndpointTab, findOpenTabFor, focusOpenTabFor } from '../../lib/open-endpoint-tab'
+import {
+  openEndpointTab,
+  openEndpointRowTab,
+  findOpenTabFor,
+  focusOpenTabFor,
+  type EndpointRowForTab,
+} from '../../lib/open-endpoint-tab'
 import { exportProjectAs, type ProjectExportFormat } from '../../lib/project-export'
 import { openExampleTab } from '../../lib/open-example-tab'
 import { releaseTabsForDeletedRows, treeRowIds } from '../../lib/orphan-tab'
@@ -37,16 +40,8 @@ import {
   restoreProtocolFromMetadata,
   restoreRequestSettings,
 } from '../../lib/save-active-request'
-import {
-  readRequestSettings,
-  readRequestSettingsJson,
-  type RequestSettings,
-} from '../../../shared/request-settings'
-import {
-  readPathVariables,
-  readPathVariablesJson,
-  type PathVariableLike,
-} from '../../../shared/path-variables'
+import { readRequestSettingsJson } from '../../../shared/request-settings'
+import { readPathVariablesJson } from '../../../shared/path-variables'
 import { copyName } from '../../lib/copy-name'
 
 // Re-alias for flattenTree signature
@@ -238,8 +233,6 @@ export default function TreeView() {
   const switchToTab = useRequestStore((s) => s.switchToTab)
   const clearResponse = useResponseStore((s) => s.clearResponse)
   const refreshTree = useWorkspaceStore((s) => s.refreshTree)
-  const loadSoapFromEndpoint = useSoapStore((s) => s.loadFromEndpoint)
-  const switchSoapToTab = useSoapStore((s) => s.switchToTab)
 
   const parentRef = useRef<HTMLDivElement>(null)
 
@@ -478,110 +471,16 @@ export default function TreeView() {
       }
 
       if (node.type === 'endpoint') {
-        // Load full endpoint data from DB
+        // Load full endpoint data from DB. The one endpoint opener
+        // (`openEndpointRowTab`) — this tree used to carry its own copy, which
+        // opened a WSDL-imported SOAP row in the HTTP editor (issue #330).
         try {
           const result = (await window.api?.endpoint?.get(node.id)) as {
             success: boolean
-            data?: {
-              id: string
-              name: string
-              method: string
-              path: string
-              protocol: string
-              request_schema?: string
-            }
+            data?: EndpointRowForTab
           }
           if (result?.success && result.data) {
-            const ep = result.data
-            const protocol = (ep.protocol || 'http') as Protocol
-            let params: KeyValuePair[] = []
-            let headers: KeyValuePair[] = []
-            let body: RequestBody = { type: 'none' }
-            let auth: AuthConfig = { type: 'none' }
-            let preScript = ''
-            let postScript = ''
-            let endpointAssertions: TestAssertion[] = []
-            let soapMeta: Record<string, unknown> | undefined
-            let metadata: unknown = undefined
-            let schemaUrl = ep.path
-            let schemaMethod = ep.method || 'GET'
-            let settings: RequestSettings = {}
-            let pathVariables: PathVariableLike[] = []
-
-            if (ep.request_schema) {
-              try {
-                const schema = JSON.parse(ep.request_schema)
-                settings = readRequestSettings(schema)
-                pathVariables = readPathVariables(schema)
-                params = schema.params || []
-                headers = schema.headers || []
-                body = schema.body || { type: 'none' }
-                auth = schema.auth || { type: 'none' }
-                preScript = schema.preScript ?? ''
-                postScript = schema.postScript ?? ''
-                endpointAssertions = schema.assertions ?? []
-                soapMeta = schema.soap
-                metadata = protocolMetadataOf(schema)
-                if (schema.url) schemaUrl = schema.url
-                if (schema.method) schemaMethod = schema.method
-              } catch {
-                /* ignore */
-              }
-            }
-
-            const effectiveProtocol =
-              protocol === 'soap' && soapMeta ? ('http' as Protocol) : protocol
-
-            openPreviewTab({
-              id: tabId,
-              name: ep.name,
-              protocol: effectiveProtocol,
-              method: schemaMethod,
-              url: schemaUrl,
-              endpointId: ep.id,
-            })
-
-            const realTabId = getActiveTabId()
-            switchToTab(realTabId)
-            clearResponse()
-
-            // Always hydrate the request store (auth / headers / scripts /
-            // assertions live there for every protocol), then restore the
-            // protocol-specific slice from `metadata` exactly like
-            // lib/open-endpoint-tab.ts. The old SOAP-only branch skipped both,
-            // so a manual SOAP endpoint reopened blank (issue #124 follow-up).
-            loadFromEndpoint({
-              method: schemaMethod as HttpMethod,
-              url: schemaUrl,
-              params,
-              headers,
-              body,
-              auth,
-              preScript,
-              postScript,
-              assertions: endpointAssertions,
-              ...requestStoreSettings(settings),
-              pathVariables,
-            })
-            restoreRequestSettings(effectiveProtocol, settings)
-            if (effectiveProtocol === 'soap') {
-              switchSoapToTab(realTabId)
-              if (!metadata) {
-                loadSoapFromEndpoint({
-                  url: schemaUrl,
-                  body: body as { type: string; content?: string },
-                  headers: headers as Array<{ key: string; value: string; enabled: boolean }>,
-                  soap: undefined,
-                })
-              }
-            }
-            if (metadata) {
-              try {
-                restoreProtocolFromMetadata(effectiveProtocol, metadata)
-              } catch {
-                /* malformed metadata — skip protocol restore */
-              }
-            }
+            openEndpointRowTab(result.data)
             return
           }
         } catch {
@@ -605,16 +504,7 @@ export default function TreeView() {
         url: node.path || '',
       })
     },
-    [
-      setActiveNode,
-      treeData,
-      loadFromEndpoint,
-      openPreviewTab,
-      switchToTab,
-      clearResponse,
-      loadSoapFromEndpoint,
-      switchSoapToTab,
-    ],
+    [setActiveNode, treeData, loadFromEndpoint, openPreviewTab, switchToTab, clearResponse],
   )
 
   /*

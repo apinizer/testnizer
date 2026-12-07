@@ -132,19 +132,20 @@ uiTest.describe('Tur1 — WSDL → SOAP import [MST-074]', () => {
       protocol?: string
       request_schema?: string
     }>
-    const soapRow = rows.find((r) => /soap/i.test(r.protocol ?? ''))
-    if (!soapRow) return // covered by prior test
+    // Other specs leave SOAP rows of their own (manual ones too) in the shared project.
+    const soapRow = rows.find((r) => r.protocol === 'soap' && r.name === 'Add')
+    expect(soapRow, 'the imported Add operation').toBeTruthy()
+    if (!soapRow) return
 
-    // request_schema should contain soap metadata
+    // The SOAP editor's block (issue #330): `metadata.soap`, WSDL mode, with
+    // the operation's action — Send and Run derive SOAPAction from it.
     const schema = soapRow.request_schema
-      ? (JSON.parse(soapRow.request_schema) as Record<string, unknown>)
+      ? (JSON.parse(soapRow.request_schema) as {
+          metadata?: { soap?: { mode?: string; soapAction?: string } }
+        })
       : {}
-    const hasSoapMeta =
-      schema['soap'] != null ||
-      (schema['headers'] as Array<{ key?: string }> | undefined)?.some((h) =>
-        /SOAPAction/i.test(h.key ?? ''),
-      )
-    expect(hasSoapMeta).toBe(true)
+    expect(schema.metadata?.soap?.mode).toBe('wsdl')
+    expect(schema.metadata?.soap?.soapAction).toBe('http://example.com/e2e/Add')
   })
 
   uiTest('MST-074 sample.wsdl Add operation endpoint is named correctly', async ({ window }) => {

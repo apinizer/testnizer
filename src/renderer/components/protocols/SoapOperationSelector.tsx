@@ -31,6 +31,7 @@ export default function SoapOperationSelector() {
         <div className="space-y-1">
           <span className="text-[var(--muted)]">{t('soap.service')}</span>
           <select
+            data-testid="soap-service-select"
             value={selectedService || ''}
             onChange={(e) => selectService(e.target.value)}
             className="w-full cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--white)] px-2.5 py-1.5 text-[var(--text)] outline-none focus:border-[var(--accent)]"
@@ -47,6 +48,7 @@ export default function SoapOperationSelector() {
         <div className="space-y-1">
           <span className="text-[var(--muted)]">{t('soap.port')}</span>
           <select
+            data-testid="soap-port-select"
             value={selectedPort || ''}
             onChange={(e) => selectPort(e.target.value)}
             className="w-full cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--white)] px-2.5 py-1.5 text-[var(--text)] outline-none focus:border-[var(--accent)]"
@@ -63,6 +65,7 @@ export default function SoapOperationSelector() {
         <div className="space-y-1">
           <span className="text-[var(--muted)]">{t('soap.operation')}</span>
           <select
+            data-testid="soap-operation-select"
             value={selectedOperation || ''}
             onChange={(e) => selectOperation(e.target.value)}
             className="w-full cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--white)] px-2.5 py-1.5 text-[var(--text)] outline-none focus:border-[var(--accent)]"

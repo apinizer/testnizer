@@ -78,6 +78,8 @@ export default function SoapEditor() {
                 <button
                   key={m}
                   type="button"
+                  data-testid={`soap-mode-${m}`}
+                  data-active={isActive}
                   onClick={() => setMode(m)}
                   className="flex cursor-pointer items-center gap-1 whitespace-nowrap px-4 text-sm transition-colors"
                   style={{
@@ -98,6 +100,7 @@ export default function SoapEditor() {
 
             {mode === 'wsdl' && selectedOperation && (
               <span
+                data-testid="soap-selected-operation"
                 className="ml-auto mr-2 rounded-full px-2 py-0.5 text-xs"
                 style={{
                   background: 'var(--accent-light)',

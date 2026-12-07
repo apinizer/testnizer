@@ -14,6 +14,7 @@ import { HTTP_CREDENTIALS, useRequestStore } from '../stores/request.store'
 import { recordStoredAuth } from './stored-auth-credentials'
 import { useSoapStore } from '../stores/soap.store'
 import { isManualSoapMeta } from '../../shared/soap-transport'
+import { soapRowMeta } from '../../shared/soap-meta'
 import { useWebSocketStore } from '../stores/websocket.store'
 import { useSseStore } from '../stores/sse.store'
 import { useSocketIOStore } from '../stores/socketio.store'
@@ -107,23 +108,20 @@ export function snapshotProtocol(tab: Tab): ProtocolSnapshot {
       effectiveUrl: soap.endpointUrl || soap.wsdlUrl || url,
       effectiveMethod: 'POST',
       effectiveBody: { type: 'xml', content: soap.rawXml },
+      // One writer for the block (`src/shared/soap-meta.ts`), shared with the
+      // WSDL and SoapUI importers (issue #330): the WSDL-mode transport the
+      // Runner needs (it has no WSDL), the selected operation, and the Manual
+      // form + editor mode (issue #124).
       protocolMeta: {
-        soap: {
+        soap: soapRowMeta({
+          mode: soap.mode,
           wsdlUrl: soap.wsdlUrl,
           selectedService: soap.selectedService,
           selectedPort: soap.selectedPort,
           selectedOperation: soap.selectedOperation,
-          bodyMode: soap.bodyMode,
-          // WSDL-mode transport (Send ≡ Run parity): the Runner has no WSDL
-          // to consult, so the operation's action and the document's version
-          // travel with the row — `soapTransportFromMeta` reads exactly these.
+          operation: soap.getSelectedOperation(),
           soapVersion: soap.parsedWsdl?.soapVersion,
-          soapAction: soap.mode === 'manual' ? undefined : soap.getSelectedOperation()?.soapAction,
-          // Manual-mode fields (issue #124): endpoint URL, body, SOAPAction /
-          // version, operation name + namespace and the editor mode itself.
-          // Before these were written, reopening a manual request showed an
-          // empty URL/body and landed on WSDL Import.
-          mode: soap.mode,
+          bodyMode: soap.bodyMode,
           endpointUrl: soap.endpointUrl,
           rawXml: soap.rawXml,
           manualSoapAction: soap.manualSoapAction,
@@ -135,7 +133,7 @@ export function snapshotProtocol(tab: Tab): ProtocolSnapshot {
           // Identity-preserving: a config with no `keySource` is the exact
           // same object the pre-#60 code persisted.
           wsSecurity: stripWsSecuritySecrets(soap.wsSecurity),
-        },
+        }),
       },
     }
   }

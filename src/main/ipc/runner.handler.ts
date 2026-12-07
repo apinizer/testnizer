@@ -60,6 +60,7 @@ import { NotFoundError, ipcResult } from '../lib/ipc-helpers'
 import { resolveTlsPayload } from '../lib/tls-presets'
 import { decryptSecret } from '../lib/secure-storage'
 import { soapTransportForRow, withSoapTransportHeaders } from '../../shared/soap-transport'
+import { protocolMetadataOf } from '../../shared/protocol-metadata'
 import { graphqlJson } from '../../shared/codegen/normalize'
 import { isSavedSubscription, readSavedGraphql } from '../../shared/graphql-row'
 import {
@@ -352,6 +353,7 @@ export function buildRequestFromEndpoint(
     body?: RequestBody
     auth?: AuthConfig
     metadata?: { soap?: unknown; graphql?: unknown }
+    soap?: unknown
   }>(endpoint.request_schema, {})
   // Timeout / redirects / SSL as Ctrl+S wrote them (issue #185) — the same
   // reader the tab-open paths use.
@@ -369,7 +371,10 @@ export function buildRequestFromEndpoint(
   // + `SOAPAction: ""` by default); it used to go out with neither header.
   let headers = schema.headers
   if (endpoint.protocol === 'soap') {
-    const transport = soapTransportForRow(schema.metadata?.soap, schema.headers)
+    // The openers' reader (issue #330): a row a 1.6.0 WSDL / SoapUI import
+    // wrote keeps its block at `request_schema.soap`, read as `metadata.soap`.
+    const meta = protocolMetadataOf(schema) as { soap?: unknown } | undefined
+    const transport = soapTransportForRow(meta?.soap, schema.headers)
     headers = withSoapTransportHeaders(
       schema.headers,
       transport.version,

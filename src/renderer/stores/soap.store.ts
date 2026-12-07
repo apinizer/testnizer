@@ -19,7 +19,7 @@ import {
   type CredentialSpec,
   type WithheldState,
 } from '../lib/credential-withhold'
-import { urlCredentialText } from '../lib/credential-text'
+import { fillUrlCredentials, scrubUrlCredentials, urlCredentialText } from '../lib/credential-text'
 import { useTabsStore } from './tabs.store'
 import { useEnvironmentStore } from './environment.store'
 import { useWorkspaceStore } from './workspace.store'
@@ -40,9 +40,13 @@ import {
   withSoapTransportHeaders,
 } from '../../shared/soap-transport'
 import { isWsSecurityEnabled, resolveWsSecurityVariables } from '../../shared/soap-wsse'
+import { SOAP_MANUAL_SAMPLE } from '../../shared/soap-meta'
 import { t } from '../lib/i18n'
 
-/** SOAP metadata stored in endpoint request_schema.soap */
+/**
+ * The WSDL-mode input of `loadFromEndpoint`: a saved row's `metadata.soap`
+ * (`src/shared/soap-meta.ts`), mapped by `restoreProtocolFromMetadata`.
+ */
 interface SoapEndpointMeta {
   wsdlUrl?: string
   serviceName?: string
@@ -225,8 +229,8 @@ function emptySoapTabState(): TabSoapState {
     manualSoapAction: '',
     manualSoapVersion: 'soap11',
     mode: 'wsdl',
-    manualOperationName: 'Echo',
-    manualOperationNamespace: 'http://example.com/echo',
+    manualOperationName: SOAP_MANUAL_SAMPLE.operationName,
+    manualOperationNamespace: SOAP_MANUAL_SAMPLE.operationNamespace,
     withheldCredentials: [],
   }
 }
@@ -260,7 +264,105 @@ export const SOAP_CREDENTIALS: CredentialSpec = {
 function persistableSoap(st: TabSoapState): TabSoapState {
   const wsSecurity = stripWsSecuritySecrets(st.wsSecurity)
   const stripped = wsSecurity === st.wsSecurity ? st : { ...st, wsSecurity }
-  return idleSoap(withholdCredentials(stripped, SOAP_CREDENTIALS))
+  const parsedWsdl = storableWsdl(stripped.parsedWsdl)
+  const clean = parsedWsdl === stripped.parsedWsdl ? stripped : { ...stripped, parsedWsdl }
+  return idleSoap(withholdCredentials(clean, SOAP_CREDENTIALS))
+}
+
+/**
+ * The parsed WSDL as stored (review of issue #330). It repeats the endpoint
+ * URL — on every port (`soap:address`) and at its root — and the WSDL rebuilt
+ * from a saved row repeats the root `endpointUrl` the same way, `user:pass@`
+ * included. Each copy keeps its destination and loses only its credential
+ * part (`scrubUrlCredentials`): a port whose address is blanked whole would
+ * leave the endpoint on another port after a restart, and Send / Run would
+ * go to that port's host. The tab's own `endpointUrl` is the copy the spec
+ * withholds and the row reload fills; `portAddress` fills a port's blank
+ * credential from it when both name the same destination. The WSDL text is
+ * not stored at all (it holds the same addresses; nothing in the renderer
+ * reads it). Same object when nothing changes.
+ */
+function storableWsdl(wsdl: WsdlParseResult | null): WsdlParseResult | null {
+  if (!wsdl) return wsdl
+  const url = (u: string): string => (u ? scrubUrlCredentials(u) : u)
+  let changed = false
+  const services = wsdl.services.map((svc) => {
+    let svcChanged = false
+    const ports = svc.ports.map((port) => {
+      const endpointUrl = url(port.endpointUrl)
+      if (endpointUrl === port.endpointUrl) return port
+      svcChanged = true
+      return { ...port, endpointUrl }
+    })
+    if (!svcChanged) return svc
+    changed = true
+    return { ...svc, ports }
+  })
+  const endpointUrl = url(wsdl.endpointUrl)
+  if (endpointUrl !== wsdl.endpointUrl) changed = true
+  return changed || wsdl.rawWsdl !== '' ? { ...wsdl, services, endpointUrl, rawWsdl: '' } : wsdl
+}
+
+/**
+ * A WSDL address as Send uses it. After a restart a port's address comes
+ * from the snapshot with its credential part blank (`storableWsdl`), while
+ * the tab's `endpointUrl` is the copy the row reload filled. When both name
+ * the same destination the blank parts are filled from the tab's copy; an
+ * address of another destination is never filled — that would send one
+ * port's credential to another host.
+ */
+function portAddress(address: string | undefined, tabUrl: string): string {
+  if (!address || !tabUrl || address === tabUrl) return address ?? ''
+  return scrubUrlCredentials(address) === scrubUrlCredentials(tabUrl)
+    ? fillUrlCredentials(address, tabUrl)
+    : address
+}
+
+/**
+ * `wsdl` with port `portName` of service `serviceName` holding the address
+ * `portAddress` makes of it — the port being left keeps, in memory, the
+ * credential the row reload put back, so selecting it again sends it.
+ */
+function keepPortAddress(
+  wsdl: WsdlParseResult | null,
+  serviceName: string | null,
+  portName: string | null,
+  tabUrl: string,
+): WsdlParseResult | null {
+  if (!wsdl || !portName) return wsdl
+  let changed = false
+  const services = wsdl.services.map((svc) => {
+    if (svc.name !== serviceName) return svc
+    const ports = svc.ports.map((port) => {
+      if (port.name !== portName) return port
+      const endpointUrl = portAddress(port.endpointUrl, tabUrl)
+      if (endpointUrl === port.endpointUrl) return port
+      changed = true
+      return { ...port, endpointUrl }
+    })
+    return changed ? { ...svc, ports } : svc
+  })
+  return changed ? { ...wsdl, services } : wsdl
+}
+
+/**
+ * What selecting `port` sets: its address as the endpoint — the one Ctrl+S
+ * saves and Run reads, so it must be the one Send uses (`portAddress`) — and
+ * its first operation.
+ */
+function portSelection(port: WsdlPort, tabUrl: string): Partial<TabSoapState> {
+  const op = port.operations[0]
+  return {
+    selectedPort: port.name,
+    ...(port.endpointUrl ? { endpointUrl: portAddress(port.endpointUrl, tabUrl) } : {}),
+    ...(op
+      ? {
+          selectedOperation: op.name,
+          rawXml: op.exampleRequest,
+          formValues: flattenSchema(op.inputSchema),
+        }
+      : {}),
+  }
 }
 
 /** What is stored and what Duplicate Tab copies: the slice without a parse in flight. */
@@ -302,7 +404,10 @@ export function soapSendTarget(
   const port = manualMode ? undefined : s.getSelectedPort()
   const endpointUrl = manualMode
     ? s.endpointUrl || port?.endpointUrl || s.parsedWsdl?.endpointUrl || ''
-    : port?.endpointUrl || s.parsedWsdl?.endpointUrl || s.endpointUrl || ''
+    : portAddress(port?.endpointUrl, s.endpointUrl) ||
+      portAddress(s.parsedWsdl?.endpointUrl, s.endpointUrl) ||
+      s.endpointUrl ||
+      ''
   // Version + action: the shared rule the Runner applies to the saved row
   // (`soapTransportForRow`, issue #298 follow-up) — one source, no drift.
   const { version, action } = soapVersionAndAction({
@@ -320,8 +425,9 @@ export const useSoapStore = create<SoapStore>((set, get) => ({
   manualSoapAction: persisted.current.manualSoapAction ?? '',
   manualSoapVersion: persisted.current.manualSoapVersion ?? 'soap11',
   mode: persisted.current.mode ?? 'wsdl',
-  manualOperationName: persisted.current.manualOperationName ?? 'Echo',
-  manualOperationNamespace: persisted.current.manualOperationNamespace ?? 'http://example.com/echo',
+  manualOperationName: persisted.current.manualOperationName ?? SOAP_MANUAL_SAMPLE.operationName,
+  manualOperationNamespace:
+    persisted.current.manualOperationNamespace ?? SOAP_MANUAL_SAMPLE.operationNamespace,
   // Transient — never restored
   isLoading: false,
   parseError: null,
@@ -396,40 +502,32 @@ export const useSoapStore = create<SoapStore>((set, get) => ({
   },
 
   selectService: (name) => {
-    const { parsedWsdl } = get()
-    set({ selectedService: name, selectedPort: null, selectedOperation: null })
-    const svc = parsedWsdl?.services.find((s) => s.name === name)
-    if (svc && svc.ports.length > 0) {
-      const port = svc.ports[0]
-      set({ selectedPort: port.name })
-      if (port.operations.length > 0) {
-        const op = port.operations[0]
-        set({
-          selectedOperation: op.name,
-          rawXml: op.exampleRequest,
-          formValues: flattenSchema(op.inputSchema),
-        })
-      }
-    }
+    const st = get()
+    const parsedWsdl = keepPortAddress(
+      st.parsedWsdl,
+      st.selectedService,
+      st.selectedPort,
+      st.endpointUrl,
+    )
+    set({ parsedWsdl, selectedService: name, selectedPort: null, selectedOperation: null })
+    const port = parsedWsdl?.services.find((s) => s.name === name)?.ports[0]
+    if (port) set(portSelection(port, st.endpointUrl))
     markActiveTabDirty()
   },
 
   selectPort: (name) => {
-    const { parsedWsdl, selectedService } = get()
-    set({ selectedPort: name, selectedOperation: null })
-    const svc = parsedWsdl?.services.find((s) => s.name === selectedService)
-    const port = svc?.ports.find((p) => p.name === name)
-    if (port?.endpointUrl) {
-      set({ endpointUrl: port.endpointUrl })
-    }
-    if (port && port.operations.length > 0) {
-      const op = port.operations[0]
-      set({
-        selectedOperation: op.name,
-        rawXml: op.exampleRequest,
-        formValues: flattenSchema(op.inputSchema),
-      })
-    }
+    const st = get()
+    const parsedWsdl = keepPortAddress(
+      st.parsedWsdl,
+      st.selectedService,
+      st.selectedPort,
+      st.endpointUrl,
+    )
+    set({ parsedWsdl, selectedPort: name, selectedOperation: null })
+    const port = parsedWsdl?.services
+      .find((s) => s.name === st.selectedService)
+      ?.ports.find((p) => p.name === name)
+    if (port) set(portSelection(port, st.endpointUrl))
     markActiveTabDirty()
   },
 

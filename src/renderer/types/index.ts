@@ -847,6 +847,8 @@ export interface WsdlPort {
 export interface WsdlOperation {
   name: string
   soapAction: string
+  /** Namespace of the request element (the WSDL's target namespace). */
+  namespace?: string
   inputSchema: Record<string, unknown>
   outputSchema: Record<string, unknown>
   exampleRequest: string
