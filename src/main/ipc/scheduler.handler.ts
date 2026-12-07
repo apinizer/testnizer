@@ -85,6 +85,10 @@ interface UpdateSchedulePayload extends CreateSchedulePayload {
 
 const activeTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
+/** Longest delay one timer holds: Node turns anything above 2^31-1 ms (~24.8 days)
+ *  into 1 ms (TimeoutOverflowWarning), so a longer wait is armed in capped hops. */
+const MAX_TIMER_DELAY_MS = 2_147_483_647
+
 function intervalToMs(value: number, unit: string): number {
   switch (unit) {
     case 'minutes':
@@ -280,8 +284,12 @@ async function executeScheduledRun(task: ScheduledTask): Promise<void> {
   try {
     const endpointIds = JSON.parse(task.endpoint_ids) as string[]
     if (endpointIds.length === 0) {
-      // Nothing to run; just advance the schedule.
-      scheduleNextFire(task.id)
+      // Nothing to run; just advance the schedule (the `finally` re-arms). Without
+      // the new next_run_at a due empty task re-fired every millisecond.
+      db.prepare('UPDATE scheduled_tasks SET next_run_at = ? WHERE id = ?').run(
+        computeNextRunFor(task),
+        task.id,
+      )
       return
     }
 
@@ -342,22 +350,42 @@ async function executeScheduledRun(task: ScheduledTask): Promise<void> {
   }
 }
 
+function readTask(taskId: string): ScheduledTask | undefined {
+  return getDb().prepare('SELECT * FROM scheduled_tasks WHERE id = ?').get(taskId) as
+    | ScheduledTask
+    | undefined
+}
+
 /** (Re)arm the per-task timer. Reads the freshest row so renames/edits
  *  pick up automatically after the running fire completes. */
 function scheduleNextFire(taskId: string): void {
   stopTimer(taskId)
-  const db = getDb()
-  const task = db.prepare('SELECT * FROM scheduled_tasks WHERE id = ?').get(taskId) as
-    | ScheduledTask
-    | undefined
+  const task = readTask(taskId)
   if (!task || !task.enabled) return
-  const next = task.next_run_at ?? computeNextRunFor(task)
-  const delay = Math.max(0, next - Date.now())
-  const timer = setTimeout(() => {
-    // Already running (Run now): that run's ending re-arms this timer.
-    startScheduledRun(task)
-  }, delay)
-  activeTimers.set(task.id, timer)
+  let next = task.next_run_at
+  if (next === null) {
+    // Stored, so a capped wake-up compares against the same due time (issue #329).
+    next = computeNextRunFor(task)
+    getDb().prepare('UPDATE scheduled_tasks SET next_run_at = ? WHERE id = ?').run(next, task.id)
+  }
+  const delay = Math.min(Math.max(0, next - Date.now()), MAX_TIMER_DELAY_MS)
+  activeTimers.set(
+    task.id,
+    setTimeout(() => onTimerFired(task.id), delay),
+  )
+}
+
+/** Runs the task only once its due time has come (issue #329): a wait longer than
+ *  MAX_TIMER_DELAY_MS wakes early, and then just arms the next hop. */
+function onTimerFired(taskId: string): void {
+  const task = readTask(taskId)
+  if (!task || !task.enabled) return
+  if (task.next_run_at !== null && Date.now() < task.next_run_at) {
+    scheduleNextFire(taskId)
+    return
+  }
+  // Already running (Run now): that run's ending re-arms this timer.
+  startScheduledRun(task)
 }
 
 function stopTimer(taskId: string): void {
