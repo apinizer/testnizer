@@ -77,6 +77,58 @@ describe('soapOperationNamespace', () => {
   })
 })
 
+describe('soapOperationNamespace — XML namespace scope (review of issue #330)', () => {
+  const ENV = 'http://schemas.xmlsoap.org/soap/envelope/'
+
+  it('a default namespace declared on an ancestor (a SoapUI request)', () => {
+    const exampleRequest =
+      `<s:Envelope xmlns:s="${ENV}" xmlns="urn:calc">\n` +
+      '  <s:Body><Add><a>1</a></Add></s:Body>\n</s:Envelope>'
+    expect(soapOperationNamespace({ exampleRequest })).toBe('urn:calc')
+    // What the Manual form's "Generate Envelope" builds from.
+    const soap = (
+      protocolMetadataOf({
+        url: 'http://svc.test/calc',
+        body: { type: 'xml', content: exampleRequest },
+        soap: { serviceName: 'Calc', operationName: 'Add', rawXml: exampleRequest },
+      }) as { soap: Record<string, unknown> }
+    ).soap
+    expect(soap.manualOperationNamespace).toBe('urn:calc')
+  })
+
+  it('a prefix resolves to the nearest declaration in scope, not the first in the text', () => {
+    // Redefined on the Body: the inner declaration wins.
+    expect(
+      soapOperationNamespace({
+        exampleRequest:
+          `<s:Envelope xmlns:s="${ENV}" xmlns:c="urn:outer">` +
+          '<s:Body xmlns:c="urn:calc"><c:Add/></s:Body></s:Envelope>',
+      }),
+    ).toBe('urn:calc')
+    // A declaration on a sibling (the Header) is out of scope for the Body.
+    expect(
+      soapOperationNamespace({
+        exampleRequest:
+          `<s:Envelope xmlns:s="${ENV}" xmlns:c="urn:calc">` +
+          '<s:Header><h:Id xmlns:h="urn:h" xmlns:c="urn:header">1</h:Id></s:Header>' +
+          '<s:Body><c:Add/></s:Body></s:Envelope>',
+      }),
+    ).toBe('urn:calc')
+    // `xmlns=""` on the element undeclares the inherited default.
+    expect(
+      soapOperationNamespace({
+        exampleRequest: `<s:Envelope xmlns:s="${ENV}" xmlns="urn:calc"><s:Body><Add xmlns=""/></s:Body></s:Envelope>`,
+      }),
+    ).toBe('')
+    // An empty Body has no operation element.
+    expect(
+      soapOperationNamespace({
+        exampleRequest: `<s:Envelope xmlns:s="${ENV}" xmlns="urn:calc"><s:Body/></s:Envelope>`,
+      }),
+    ).toBe('')
+  })
+})
+
 describe('soapRowMeta', () => {
   it('Manual mode stores no operation action or schema', () => {
     const meta = soapRowMeta({

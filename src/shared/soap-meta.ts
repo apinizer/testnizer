@@ -170,15 +170,58 @@ export function soapOperationNamespace(op: {
   return typeof op.exampleRequest === 'string' ? bodyElementNamespace(op.exampleRequest) : ''
 }
 
-/** The namespace of the first element inside an envelope's Body, '' when it has none. */
+/**
+ * Markup in document order: comments, CDATA, processing instructions and
+ * declarations (group 2 empty — skipped), end tags (group 1 `/`), start tags
+ * (name, attributes, group 4 `/` when self-closing).
+ */
+const XML_TOKEN =
+  /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<[?!][\s\S]*?>|<(\/?)([\w.-]+(?::[\w.-]+)?)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g
+const XML_ATTR = /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
+
+/** The `xmlns` / `xmlns:p` declarations of one start tag (`''` = the default namespace). */
+function namespaceDeclarations(attrs: string): Map<string, string> {
+  const decls = new Map<string, string>()
+  for (const [, name, dq, sq] of attrs.matchAll(XML_ATTR)) {
+    if (name === 'xmlns') decls.set('', dq ?? sq ?? '')
+    else if (name.startsWith('xmlns:')) decls.set(name.slice(6), dq ?? sq ?? '')
+  }
+  return decls
+}
+
+/**
+ * The namespace of the first element inside an envelope's Body, '' when it
+ * has none. XML namespace scope (review of issue #330): its prefix — or the
+ * default namespace when it has none — resolves to the nearest declaration on
+ * the element or an ancestor (`<s:Envelope xmlns="urn:calc"><s:Body><Add/>`),
+ * not to the first `xmlns:p` anywhere in the text.
+ */
 function bodyElementNamespace(xml: string): string {
-  const el =
-    /<(?:[\w.-]+:)?Body\b[^>]*>\s*(?:<!--[\s\S]*?-->\s*)*<(?:([\w.-]+):)?[\w.-]+([^>]*)>/.exec(xml)
-  if (!el) return ''
-  const [, prefix, attrs] = el
-  if (!prefix) return /\bxmlns\s*=\s*["']([^"']*)["']/.exec(attrs)?.[1] ?? ''
-  const escaped = prefix.replace(/[.-]/g, '\\$&')
-  return new RegExp(`\\bxmlns:${escaped}\\s*=\\s*["']([^"']*)["']`).exec(xml)?.[1] ?? ''
+  const scopes: Array<Map<string, string>> = []
+  let inBody = false
+  for (const [, close, qname, attrs = '', selfClosing] of xml.matchAll(XML_TOKEN)) {
+    if (!qname) continue
+    if (close) {
+      // An end tag right after the Body opened: the Body is empty.
+      if (inBody) return ''
+      scopes.pop()
+      continue
+    }
+    const decls = namespaceDeclarations(attrs)
+    const colon = qname.indexOf(':')
+    if (inBody) {
+      const prefix = colon < 0 ? '' : qname.slice(0, colon)
+      for (const scope of [decls, ...[...scopes].reverse()]) {
+        const ns = scope.get(prefix)
+        if (ns !== undefined) return ns
+      }
+      return ''
+    }
+    if (selfClosing) continue
+    scopes.push(decls)
+    if (qname.slice(colon + 1) === 'Body') inBody = true
+  }
+  return ''
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '')
