@@ -1154,6 +1154,18 @@ export function maskRunResult(result: EndpointRunResult, baseScrub: Scrubber): E
     })),
   }
   if (result.error !== undefined) out.error = scrub.text(result.error)
+  // The classified form of `error` carries the same text (message, detail):
+  // masked alike, or a secret `error` hides would survive in it.
+  if (result.errorInfo) {
+    const info = result.errorInfo
+    out.errorInfo = {
+      ...info,
+      message: scrub.text(info.message),
+      ...(typeof info.detail === 'string' ? { detail: scrub.text(info.detail) } : {}),
+      ...(typeof info.target === 'string' ? { target: scrub.text(info.target) } : {}),
+      ...(typeof info.hint === 'string' ? { hint: scrub.text(info.hint) } : {}),
+    }
+  }
   // The reason phrase is server text too: a 407 proxy may echo the credential
   // it was given there (review of issue #287).
   if (typeof result.statusText === 'string') out.statusText = scrub.text(result.statusText)

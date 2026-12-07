@@ -14,6 +14,7 @@
  * to send it" into a compile error.
  */
 import type { RunPhase } from './runner-verdict'
+import type { ConnectionErrorInfo } from './connection-error'
 
 export type { RunPhase }
 
@@ -61,7 +62,21 @@ export interface EndpointRunResult {
   failed: number
   skipped: number
   assertions: AssertionResult[]
+  /**
+   * English one-liner. The HTML / JSON report and History keep this text —
+   * English by design, like every other main-written record.
+   */
   error?: string
+  /**
+   * The classified transport failure behind `error` (issue #253 format), when
+   * the engine had one: the results pane writes it in the UI language with the
+   * same translator as the Send response pane (`connectErrorText`). Masked with
+   * `error` (`maskRunResult`). Absent on rows written before it existed and on
+   * errors that are not a transport failure (script, config).
+   */
+  errorInfo?: ConnectionErrorInfo
+  /** The protocol `errorInfo` was classified for: picks the request vs connect hint (issue #309). */
+  errorProtocol?: string
   responseSize?: number
   responseBody?: string
   responseHeaders?: Record<string, string>
