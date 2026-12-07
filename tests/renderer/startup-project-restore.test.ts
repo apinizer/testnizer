@@ -218,6 +218,54 @@ describe('session recording (issue #326)', () => {
     })
   })
 
+  // A restart: a fresh renderer load over the same electron-store values.
+  async function relaunch() {
+    vi.resetModules()
+    const store = await freshStore()
+    await store.getState().initialize()
+    return store
+  }
+
+  // The project the startup restore opened is what is on screen, so it is the
+  // last project even if the user never switches. Without this, moving from
+  // "a specific project" to "the last project" reopened an older session.
+  it.each([
+    ['an older session', { openProjectIds: ['p1'], activeProjectId: 'p1' }],
+    ['no session yet', undefined],
+  ])(
+    'the project opened by "project" mode is the last project after a switch to "last" (%s)',
+    async (_, lastSession) => {
+      installBridge({ startup: { mode: 'project', projectId: 'p3' }, lastSession })
+      const first = await freshStore()
+      await first.getState().initialize()
+      expect(first.getState().activeProjectId).toBe('p3')
+
+      // Settings → On startup → "Open the last project", without switching projects.
+      bridge.stored.startup = { mode: 'last' }
+      const next = await relaunch()
+
+      expect(next.getState().openProjectIds).toEqual(['p3'])
+      expect(next.getState().activeProjectId).toBe('p3')
+    },
+  )
+
+  it('a restore that reopens the stored session as it was writes nothing', async () => {
+    installBridge({ lastSession: { openProjectIds: ['p1', 'p2'], activeProjectId: 'p2' } })
+    await relaunch()
+    expect(sessionWrites()).toEqual([])
+  })
+
+  it.each([
+    ['home mode', { startup: { mode: 'home' } }],
+    ['a missing default project', { startup: { mode: 'project', projectId: 'missing-id' } }],
+  ])('%s opens nothing and keeps the stored session', async (_, stored) => {
+    const saved = { openProjectIds: ['p1'], activeProjectId: 'p1' }
+    installBridge({ ...stored, lastSession: saved })
+    await relaunch()
+    expect(sessionWrites()).toEqual([])
+    expect(bridge.stored.lastSession).toEqual(saved)
+  })
+
   it('closing the last project header tab empties the session', async () => {
     installBridge({ lastSession: { openProjectIds: ['p1'], activeProjectId: 'p1' } })
     const store = await freshStore()

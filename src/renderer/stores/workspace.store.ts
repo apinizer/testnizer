@@ -721,7 +721,10 @@ export function collectExpandableIds(nodes: TreeNode[], out: string[] = []): str
  *    (AppShell calls it from render for a password-less guest);
  *  - `startupRestored`: the restore runs once per renderer load;
  *  - `sessionRecording` stays off until the restore has run, or the empty
- *    initial state would overwrite the session it is about to read;
+ *    initial state would overwrite the session it is about to read. When it
+ *    switches on, what the restore opened is written once: that is on screen
+ *    now, so it is the last project even if the user never switches (a
+ *    "project"-mode launch followed by a move to "last" must reopen it);
  *  - `sessionActiveId` is the last project that was on screen: Home keeps it
  *    while that project's header tab stays open, so the next launch reopens it.
  */
@@ -745,10 +748,10 @@ async function readStoredSetting(key: string): Promise<unknown> {
  * list is loaded and before `initialized`, so Project Home never flashes. Any
  * read failure leaves the project list on screen (the pre-#326 behaviour).
  * Each project's request tabs come back through `setActiveProject`'s own
- * `tabsByProject` restore.
+ * `tabsByProject` restore. Resolves true when it opened a project.
  */
-async function restoreStartupProjects(): Promise<void> {
-  if (startupRestored) return
+async function restoreStartupProjects(): Promise<boolean> {
+  if (startupRestored) return false
   startupRestored = true
   let plan: ReturnType<typeof planStartup>
   try {
@@ -757,9 +760,12 @@ async function restoreStartupProjects(): Promise<void> {
       readStoredSetting(LAST_SESSION_KEY),
     ])
     const ids = useWorkspaceStore.getState().projects.map((p) => p.id)
-    plan = planStartup(parseStartupPreference(pref), parseLastSession(session), ids)
+    const stored = parseLastSession(session)
+    plan = planStartup(parseStartupPreference(pref), stored, ids)
+    // What is on disk already: reopening it unchanged writes nothing.
+    if (stored) lastWrittenSession = JSON.stringify(stored)
   } catch {
-    return
+    return false
   }
   if (plan.missingDefault) {
     // Lazy: the protocol stores import this one and must load without a DOM
@@ -769,12 +775,13 @@ async function restoreStartupProjects(): Promise<void> {
       .then(({ toast }) => toast.warning(t('toast.startupProjectMissing'), { duration: 10_000 }))
       .catch(() => {})
   }
-  if (!plan.active) return
+  if (!plan.active) return false
   sessionActiveId = plan.active
   useWorkspaceStore.setState({ openProjectIds: plan.open })
   // Same path as a Project Home card click. Its synchronous part sets
   // `activeProjectId` + the tab strip; the env + tree load continues on its own.
   void Promise.resolve(useWorkspaceStore.getState().setActiveProject(plan.active)).catch(() => {})
+  return true
 }
 
 /** Write `lastSession` when the open / active projects change — fire-and-forget. */
@@ -837,8 +844,11 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       }
 
       // Issue #326: reopen the last / default project before the first paint.
-      await restoreStartupProjects().catch(() => {})
+      const opened = await restoreStartupProjects().catch(() => false)
       sessionRecording = true
+      // Nothing opened (Home, a missing default, a failed read): the stored
+      // session stays as it was until the user opens or closes a project.
+      if (opened) recordLastSession(get())
       set({ initialized: true })
     })()
     return initializing
