@@ -31,10 +31,14 @@ import type { HttpRequestOptions } from './http.engine'
 import type { Cookie } from 'tough-cookie'
 import {
   binaryBodySummary,
+  getJarCookieHeader,
   listJarCookies,
+  originOf,
   readBinaryBody,
   storeResponseCookies,
+  withFinalHopCookie,
 } from './http.engine'
+import { findHeaderKey } from '../../shared/http-auto-headers'
 import {
   classifyTransportError,
   formatConnectionError,
@@ -164,6 +168,8 @@ export interface CurlApiResponse {
     headers: Record<string, string>
     body?: string
   }
+  /** Every Cookie header value sent on any leg — for the scrubbers (see the engine's). */
+  sentCookies?: string[]
   consoleLogs?: CurlConsoleLog[]
 }
 
@@ -500,19 +506,37 @@ function parseLeg(leg: string): CurlLeg {
 }
 
 /**
- * Store every leg's Set-Cookie against the URL that leg answered, and return
- * the URL of the last leg. A leg moves the URL only when it is a followed
- * redirect: a 3xx with Location that is not the last leg (100 Continue, a
- * proxy CONNECT and an auth challenge are answered at the same URL).
+ * Store every leg's Set-Cookie against the URL that leg answered. A leg moves
+ * the URL only when it is a followed redirect: a 3xx with Location that is not
+ * the last leg (100 Continue, a proxy CONNECT and an auth challenge are
+ * answered at the same URL).
+ *
+ * Also returns what each leg SENT as Cookie, for the record and the scrubbers
+ * (review 345-2): curl's engine sends the jar's cookies for the leg's URL as
+ * they stood before that leg's own Set-Cookie, and the user's `-H Cookie` only
+ * on legs at the first request's origin (curl ≥ 7.83, CVE-2022-27776). With no
+ * leg at all (the request failed before an answer) the first request's.
  */
 async function storeLegCookies(
   legs: CurlLeg[],
   startUrl: string,
   projectId: string | null | undefined,
-): Promise<string> {
+  userCookie?: string,
+): Promise<{ finalUrl: string; sentCookies: string[]; finalCookie: string }> {
+  const startOrigin = originOf(startUrl)
+  const sentCookies: string[] = []
+  const sentTo = async (legUrl: string): Promise<string> => {
+    const user = userCookie && originOf(legUrl) === startOrigin ? userCookie : undefined
+    // curl writes its engine's Cookie line before the custom one: that order.
+    const cookie = [await getJarCookieHeader(legUrl, projectId), user].filter(Boolean).join('; ')
+    if (cookie) sentCookies.push(cookie)
+    return cookie
+  }
   let legUrl = startUrl
+  let finalCookie = legs.length === 0 ? await sentTo(startUrl) : ''
   for (let i = 0; i < legs.length; i++) {
     const leg = legs[i]
+    finalCookie = await sentTo(legUrl)
     if (leg.setCookieHeaders.length > 0) {
       await storeResponseCookies(legUrl, { 'set-cookie': leg.setCookieHeaders }, projectId)
     }
@@ -524,7 +548,7 @@ async function storeLegCookies(
       }
     }
   }
-  return legUrl
+  return { finalUrl: legUrl, sentCookies: [...new Set(sentCookies)], finalCookie }
 }
 
 /**
@@ -894,13 +918,18 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
     // ── Run curl ─────────────────────────────────────────────
     const { stdout, stderr, exitCode } = await spawnCurl(args, stdinBody, options.signal)
 
+    // The user's own Cookie header (-H), for the record of what each leg sent.
+    const userCookieKey = findHeaderKey(headers, 'Cookie')
+    const userCookie = userCookieKey ? headers[userCookieKey] : undefined
+
     if (exitCode !== 0) {
       // Hops that answered before the failure still set their cookies — as
       // on the axios path, whose redirect hook stores them as they arrive.
-      await storeLegCookies(
+      const sent = await storeLegCookies(
         parseCurlHeaders(await readFile(headersDumpPath, 'utf8').catch(() => '')).legs,
         url.toString(),
         options.projectId,
+        userCookie,
       )
       return {
         requestId,
@@ -910,9 +939,10 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
         actualRequest: {
           method: options.method,
           url: url.toString(),
-          headers,
+          headers: withFinalHopCookie(headers, sent.finalCookie),
           body: sentBody,
         },
+        ...(sent.sentCookies.length > 0 ? { sentCookies: sent.sentCookies } : {}),
       }
     }
 
@@ -942,7 +972,7 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
     // Push every leg's cookies into the jar, each against the URL that set
     // it, so subsequent requests inherit them (issue #333: only the final
     // leg's were stored, and against the FIRST url).
-    await storeLegCookies(parsed.legs, url.toString(), options.projectId)
+    const sent = await storeLegCookies(parsed.legs, url.toString(), options.projectId, userCookie)
 
     const cookies: CurlResponseCookie[] = parsed.setCookieHeaders.map((sc) => {
       const parts = sc.split(';').map((p) => p.trim())
@@ -995,9 +1025,12 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
       actualRequest: {
         method: options.method,
         url: url.toString(),
-        headers,
+        // The Cookie the final leg sent (jar + the user's, by curl's rules) —
+        // curl's engine took the jar from the cookie file, not from `headers`.
+        headers: withFinalHopCookie(headers, sent.finalCookie),
         body: sentBody,
       },
+      ...(sent.sentCookies.length > 0 ? { sentCookies: sent.sentCookies } : {}),
       consoleLogs: [
         {
           level: 'log',

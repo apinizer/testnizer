@@ -137,6 +137,14 @@ interface ApiResponse {
   errorInfo?: ConnectionErrorInfo
   cookies?: ResponseCookie[]
   actualRequest?: ActualRequestInfo
+  /**
+   * Every Cookie header value that went out, on every hop of the redirect
+   * chain (issue #333): the first hop's (the user's + the jar's) and each
+   * redirect hop's. For the scrubbers only (`cookieSecretValues`): a jar
+   * cookie a hop added is in no configured header. Main-side — the Send
+   * handler drops it from the IPC reply.
+   */
+  sentCookies?: string[]
   /** Populated when the response Content-Type is `text/event-stream`. */
   sseEvents?: SseEventPayload[]
 }
@@ -367,7 +375,7 @@ function jarCookieHeaderSync(url: string, projectId: string | null | undefined):
 }
 
 /** `scheme://host[:port]` of `url`; undefined when it does not parse. */
-function originOf(url: string): string | undefined {
+export function originOf(url: string): string | undefined {
   try {
     return new URL(url).origin
   } catch {
@@ -385,6 +393,14 @@ interface RedirectCookieState {
    * ride; cleared for good the first time a hop leaves it.
    */
   userOrigin?: string
+  /** Every non-empty Cookie header value the hook put on a redirect hop. */
+  hopCookies: string[]
+  /**
+   * The Cookie header of the latest redirect hop ('' = none went out);
+   * undefined while no redirect happened. The record of what the FINAL hop
+   * sent — the configured headers describe the first one only (review 345-2).
+   */
+  lastHopCookie?: string
 }
 
 /**
@@ -425,11 +441,32 @@ function redirectCookieHook(
     const nextUrl = options.href
     const nextOrigin = typeof nextUrl === 'string' ? originOf(nextUrl) : undefined
     if (nextOrigin === undefined || nextOrigin !== state.userOrigin) state.userOrigin = undefined
+    state.lastHopCookie = ''
     if (typeof nextUrl !== 'string') return
     const user = state.userOrigin !== undefined ? userCookie : undefined
     const value = [user, jarCookieHeaderSync(nextUrl, projectId)].filter(Boolean).join('; ')
-    if (value) headers[key ?? 'Cookie'] = value
+    if (!value) return
+    headers[key ?? 'Cookie'] = value
+    state.lastHopCookie = value
+    state.hopCookies.push(value)
   }
+}
+
+/**
+ * The request headers as the final hop sent them: the configured set with its
+ * Cookie replaced by the last redirect hop's (removed when that hop sent
+ * none). `lastHopCookie` undefined = no redirect, the configured set as is.
+ */
+export function withFinalHopCookie(
+  headers: Record<string, string>,
+  lastHopCookie: string | undefined,
+): Record<string, string> {
+  if (lastHopCookie === undefined) return headers
+  const out = { ...headers }
+  const key = findHeaderKey(out, 'Cookie')
+  if (key) delete out[key]
+  if (lastHopCookie) out[key ?? 'Cookie'] = lastHopCookie
+  return out
 }
 
 // ─── Helper: Build auth headers ──────────────────────────────
@@ -1311,6 +1348,7 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
     const userCookie = userCookieKey ? headers[userCookieKey] : undefined
     const redirectState: RedirectCookieState = {
       userOrigin: userCookie ? originOf(options.url) : undefined,
+      hopCookies: [],
     }
     const jarCookies = await getJarCookieHeader(options.url, options.projectId)
     if (jarCookies) {
@@ -1575,12 +1613,19 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
     } else if (data) {
       actualBody = data.toString()
     }
+    const configuredHeaders = config.headers as Record<string, string>
+    const firstHopCookieKey = findHeaderKey(configuredHeaders, 'Cookie')
     const actualRequest: ActualRequestInfo = {
       method: options.method.toUpperCase(),
       url: stripUrlCredentials(finalUrl),
-      headers: config.headers as Record<string, string>,
+      // After redirects, the Cookie the FINAL hop sent (review 345-2).
+      headers: withFinalHopCookie(configuredHeaders, redirectState.lastHopCookie),
       body: actualBody,
     }
+    const sentCookies = [
+      ...(firstHopCookieKey ? [configuredHeaders[firstHopCookieKey]] : []),
+      ...redirectState.hopCookies,
+    ].filter((v) => typeof v === 'string' && v !== '')
 
     return {
       requestId,
@@ -1601,6 +1646,7 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
       },
       cookies,
       actualRequest,
+      ...(sentCookies.length > 0 ? { sentCookies } : {}),
       sseEvents,
     }
   } catch (err) {

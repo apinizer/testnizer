@@ -145,6 +145,14 @@ for (const [name, extra] of TRANSPORTS) {
         // B's own jar cookie still goes to B.
         expect(hop.cookie ?? '', `${hop.path}`).toContain('preB=1')
       }
+      // The record is what the FINAL hop sent (review 345-2) — B's cookie
+      // only — and the scrubbers get every Cookie value of every hop.
+      const recorded = res.actualRequest?.headers ?? {}
+      const cookieKey = Object.keys(recorded).find((k) => k.toLowerCase() === 'cookie')
+      expect(cookieKey && recorded[cookieKey]).toBe(onB[1].cookie)
+      const sentCookies = (res as { sentCookies?: string[] }).sentCookies ?? []
+      expect(sentCookies).toContain(seen[0].cookie)
+      expect(sentCookies).toContain(onB[1].cookie)
     })
 
     it('A → A/same2 → A/check: the same origin keeps the user cookie on every hop', async () => {

@@ -275,6 +275,33 @@ export function proxySecretValues(proxy: unknown): string[] {
 }
 
 /**
+ * The secret values of the Cookie headers a request really sent, on every hop
+ * of its redirect chain (issue #333, the engine's `sentCookies`): a jar cookie
+ * a hop added is in no configured header, so without this an echo of it in
+ * the response reached History, the Console and the Run result as is. Each
+ * header whole, each `name=value` pair and each value — an echo server may
+ * return any of the three (httpbin `/cookies` returns the parsed value). Pairs
+ * and values below the collected-value floor are left out, like every
+ * collected value.
+ */
+export function cookieSecretValues(headers: readonly unknown[] | undefined): string[] {
+  const out: string[] = []
+  for (const header of headers ?? []) {
+    if (typeof header !== 'string' || !header.trim()) continue
+    out.push(header)
+    for (const pair of header.split(';')) {
+      const p = pair.trim()
+      const eq = p.indexOf('=')
+      const value = eq >= 0 ? p.slice(eq + 1).trim() : ''
+      for (const v of [p, value]) {
+        if (v !== header && v.length >= MIN_COLLECTED_LENGTH) out.push(v)
+      }
+    }
+  }
+  return [...new Set(out)]
+}
+
+/**
  * Already masked upstream — `HISTORY_MASK`, or the MCP path's inline `***`
  * (`src/shared/mcp-call.ts`). Left as it is: MCP History restore and its
  * tests read those exact marks.
