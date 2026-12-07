@@ -826,7 +826,10 @@ export function claimsToTable(obj: Record<string, unknown>): ClaimRow[] {
       key,
       raw,
       value: typeof raw === 'string' ? raw : JSON.stringify(raw),
-      description: STANDARD_CLAIMS[key],
+      // Own properties only: claim names come from the token, and "__proto__"
+      // or "constructor" would otherwise describe a claim with an object or a
+      // function that React cannot render (same class as the JWK kty, #338).
+      description: Object.hasOwn(STANDARD_CLAIMS, key) ? STANDARD_CLAIMS[key] : undefined,
     }
     if (
       typeof raw === 'number' &&
