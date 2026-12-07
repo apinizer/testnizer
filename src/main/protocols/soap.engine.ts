@@ -351,6 +351,12 @@ export async function parseWsdl(wsdlUrl: string): Promise<WsdlParseResult> {
 async function parseWsdlFrom(
   wsdlUrl: string,
   wsdlOptions?: soap.IOptions['wsdl_options'],
+  feed?: {
+    /** Serves every document the parse reads (`parseWsdlFromFeed`). */
+    httpClient: soap.IHttpClient
+    /** A port with no address gets this instead of `wsdlUrl` (a feed's URL is internal). */
+    fallbackEndpoint: string
+  },
 ): Promise<WsdlParseResult> {
   let client: soap.Client
   try {
@@ -359,6 +365,7 @@ async function parseWsdlFrom(
       escapeXML: false,
       forceSoap12Headers: false,
       ...(wsdlOptions ? { wsdl_options: wsdlOptions } : {}),
+      ...(feed ? { httpClient: feed.httpClient } : {}),
     })
   } catch (err) {
     // `soap.createClientAsync` lumps fetch failures and XML parse errors
@@ -412,7 +419,9 @@ async function parseWsdlFrom(
       const xmlPort = xmlPorts.find((p) => p.name === portName)
       const describePort = describePorts[portName] ?? {}
       const portEndpoint =
-        xmlPort?.address || extractPortEndpoint(client, serviceName, portName) || wsdlUrl
+        xmlPort?.address ||
+        extractPortEndpoint(client, serviceName, portName) ||
+        (feed ? feed.fallbackEndpoint : wsdlUrl)
 
       if (!firstEndpointUrl) {
         firstEndpointUrl = portEndpoint
@@ -478,7 +487,7 @@ async function parseWsdlFrom(
 
   return {
     services,
-    endpointUrl: firstEndpointUrl || wsdlUrl,
+    endpointUrl: firstEndpointUrl || (feed ? feed.fallbackEndpoint : wsdlUrl),
     soapVersion,
     rawWsdl: wsdlXml,
   }
@@ -487,54 +496,83 @@ async function parseWsdlFrom(
 /** Publishers of the standard schemas that rpc/encoded WSDLs import by absolute URL. */
 const STANDARD_SCHEMA_HOSTS = new Set(['schemas.xmlsoap.org', 'www.w3.org'])
 
-/**
- * Text has no address its imports could be relative to, and it may have come from
- * anyone. node-soap follows every `wsdl:import` / `xsd:import` / `xsd:include`:
- * local paths through `fs`, http(s) through its client, so a shared file could read
- * `~/.aws/config` or call a metadata endpoint from this machine. All of them go
- * through this hook; throwing here fails the parse before any read. Only the
- * standard SOAP and XML schemas may load, because real WSDLs need them.
- */
-export function wsdlContentImportLocation(
-  resolved: string,
-  _parent: string,
-  location: string,
-): string {
-  let url: URL | null = null
+/** An http(s) URL on a standard-schema host (the SOAP / XML schemas real WSDLs import). */
+export function isStandardSchemaUrl(location: string): boolean {
   try {
-    url = new URL(resolved)
+    const url = new URL(location)
+    return /^https?:$/.test(url.protocol) && STANDARD_SCHEMA_HOSTS.has(url.hostname)
   } catch {
-    // A relative or local path: refused below.
+    return false
   }
-  if (url && /^https?:$/.test(url.protocol) && STANDARD_SCHEMA_HOSTS.has(url.hostname)) {
-    return resolved
-  }
-  throw new Error(
-    `This WSDL imports "${location}". A WSDL given as text or a file cannot load imports: ` +
-      'load it from its URL, or use one with its schemas inline.',
-  )
 }
 
 /**
- * Parse WSDL from raw file content by writing a temp file and parsing it.
+ * Where a WSDL and everything it imports come from, served from memory
+ * (issue #339: a local file, folder or .zip, read and checked in main).
+ *
+ * node-soap reads every document through two documented hooks, so nothing
+ * reaches the disk or the network on its own:
+ *   - `wsdl_options.overrideImportLocation(resolved, parentUri, location)`
+ *     decides each `wsdl:import` / `xsd:import` / `xsd:include` target
+ *     (`lib/wsdl/index.js` `_processNextInclude`);
+ *   - `httpClient.request(url, …)` loads every http(s) URI, the root
+ *     included (`open_wsdl`): the feed's documents live under an internal
+ *     `http://….invalid/` origin (RFC 2606 — it never resolves), so the
+ *     library takes its http path and asks this client for them.
+ * A URL the feed does not serve is loaded from the network only on a
+ * standard-schema host ({@link isStandardSchemaUrl}); anything else fails. A standard schema
+ * that cannot be downloaded (no network) is read as an empty document and
+ * reported through `unreachable`, so an offline machine can still import.
  */
-export async function parseWsdlFromContent(content: string): Promise<WsdlParseResult> {
-  const { writeFileSync, unlinkSync } = await import('fs')
-  const { join } = await import('path')
-  const { tmpdir } = await import('os')
+export interface WsdlFeed {
+  rootUrl: string
+  /** The URL an import is read from. `resolved` is the library's own guess (`url.resolve`); never throws. */
+  importLocation(parentUrl: string, location: string, resolved: string): string
+  /** The text of a URL `rootUrl` / `importLocation` gave; null when the feed does not serve it. */
+  text(url: string): string | null
+  /** A standard schema could not be downloaded; the parse goes on without it. */
+  unreachable(url: string): void
+}
 
-  const tmpFile = join(tmpdir(), `testnizer-wsdl-${randomUUID()}.wsdl`)
-  writeFileSync(tmpFile, content, 'utf-8')
+/** A document that defines nothing: what a refused or unreachable import is read as. */
+export const EMPTY_WSDL_DOCUMENT = '<definitions/>'
 
-  try {
-    return await parseWsdlFrom(tmpFile, { overrideImportLocation: wsdlContentImportLocation })
-  } finally {
-    try {
-      unlinkSync(tmpFile)
-    } catch {
-      // cleanup failure is non-critical
+/** Parse a WSDL served by a {@link WsdlFeed}. A port with no address gets an empty endpoint. */
+export async function parseWsdlFromFeed(feed: WsdlFeed): Promise<WsdlParseResult> {
+  const network = new soap.HttpClient({})
+  const request: soap.IHttpClient['request'] = (rurl, data, callback, exheaders, exoptions) => {
+    const text = feed.text(rurl)
+    if (text !== null) {
+      process.nextTick(() => callback(null, { status: 200, data: text }, text))
+      // node-soap's `open_wsdl` ignores the returned promise.
+      return Promise.resolve({ status: 200, data: text }) as unknown as ReturnType<
+        soap.IHttpClient['request']
+      >
     }
+    if (isStandardSchemaUrl(rurl)) {
+      return network.request(
+        rurl,
+        data,
+        (err: unknown, res?: { status?: number }, body?: unknown) => {
+          if (!err && res?.status === 200) return callback(null, res, body)
+          feed.unreachable(rurl)
+          return callback(null, { status: 200, data: EMPTY_WSDL_DOCUMENT }, EMPTY_WSDL_DOCUMENT)
+        },
+        exheaders,
+        exoptions,
+      )
+    }
+    process.nextTick(() => callback(new Error(`"${rurl}" is not part of the picked WSDL.`)))
+    return Promise.resolve({ status: 0 }) as unknown as ReturnType<soap.IHttpClient['request']>
   }
+  return parseWsdlFrom(
+    feed.rootUrl,
+    {
+      overrideImportLocation: (resolved: string, parent: string, location: string): string =>
+        feed.importLocation(parent, location, resolved),
+    },
+    { httpClient: { request }, fallbackEndpoint: '' },
+  )
 }
 
 // ─── Helpers ────────────────────────────────────────────────

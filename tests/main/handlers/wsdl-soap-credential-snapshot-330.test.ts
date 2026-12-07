@@ -15,7 +15,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   createTestDb,
@@ -48,6 +49,8 @@ class FakeStore {
 vi.mock('electron-store', () => ({ default: FakeStore }))
 
 const { registerImportExportHandlers } = await import('../../../src/main/ipc/import-export.handler')
+const { registerSoapHandlers } = await import('../../../src/main/ipc/soap.handler')
+const electron = await import('electron')
 const { registerRequestHandlers } = await import('../../../src/main/ipc/request.handler')
 const { registerRunnerHandlers } = await import('../../../src/main/ipc/runner.handler')
 const { registerEndpointHandlers } = await import('../../../src/main/ipc/endpoint.handler')
@@ -109,6 +112,7 @@ beforeEach(() => {
   workspaceId = seedWorkspace(testDb)
   projectId = seedProject(testDb, workspaceId)
   registerImportExportHandlers()
+  registerSoapHandlers()
   registerRequestHandlers()
   registerRunnerHandlers()
   registerEndpointHandlers()
@@ -150,16 +154,41 @@ afterEach(() => {
   testDb.close()
 })
 
+/**
+ * A WSDL document as the SOAP editor's resolver parses it (issue #339): a
+ * file picked in main's dialog, then `wsdl:parseFile` — the parse the URL
+ * flow returns too.
+ */
+async function parseWsdlText(content: string): Promise<{ error?: string; data: unknown }> {
+  const dir = mkdtempSync(join(tmpdir(), 'testnizer-330-cred-'))
+  try {
+    const file = join(dir, 'service.wsdl')
+    writeFileSync(file, content)
+    vi.mocked(electron.dialog.showOpenDialog).mockResolvedValueOnce({
+      canceled: false,
+      filePaths: [file],
+    })
+    const picked = (await harness.invoke('import:wsdl:pick', { kind: 'file' })) as {
+      data?: { handle: string }
+      error?: string
+    }
+    expect(picked.error).toBeUndefined()
+    return (await harness.invoke('wsdl:parseFile', {
+      projectId,
+      handle: picked.data?.handle,
+    })) as { error?: string; data: unknown }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 /** The real WSDL import of a document whose `soap:address` carries `alice:CANARY@`. */
 async function importCredentialedWsdl(): Promise<string> {
   const content = readFileSync(join(FIXTURES, 'service.wsdl'), 'utf-8').replaceAll(
     '__BASE__',
     `http://alice:${CANARY}@${host}`,
   )
-  const parsed = (await harness.invoke('import:wsdl:parseFile', content)) as {
-    error?: string
-    data: unknown
-  }
+  const parsed = await parseWsdlText(content)
   expect(parsed.error).toBeUndefined()
   const res = (await harness.invoke('import:wsdl', {
     projectId,
@@ -215,7 +244,7 @@ describe('issue #330 review — imported SOAP request: no WSDL address credentia
       '__BASE__',
       `http://alice:${CANARY}@${host}`,
     )
-    const parsed = (await harness.invoke('import:wsdl:parseFile', content)) as {
+    const parsed = (await parseWsdlText(content)) as {
       data: { services: Array<{ ports: Array<{ endpointUrl: string }> }>; rawWsdl: string }
     }
     // The parse result `soap.store.parseWsdl` stores: URL on the port, the text.

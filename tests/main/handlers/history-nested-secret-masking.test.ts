@@ -60,7 +60,6 @@ vi.mock('../../../src/main/protocols/graphql.engine', () => ({
 
 vi.mock('../../../src/main/protocols/soap.engine', () => ({
   parseWsdl: vi.fn(),
-  parseWsdlFromContent: vi.fn(),
   generateEnvelope: vi.fn(),
   executeSoap: vi.fn(async () => ({
     status: 200,

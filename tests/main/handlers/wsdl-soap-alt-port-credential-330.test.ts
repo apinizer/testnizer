@@ -16,7 +16,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   createTestDb,
@@ -49,6 +50,8 @@ class FakeStore {
 vi.mock('electron-store', () => ({ default: FakeStore }))
 
 const { registerImportExportHandlers } = await import('../../../src/main/ipc/import-export.handler')
+const { registerSoapHandlers } = await import('../../../src/main/ipc/soap.handler')
+const electron = await import('electron')
 const { registerRequestHandlers } = await import('../../../src/main/ipc/request.handler')
 const { registerRunnerHandlers } = await import('../../../src/main/ipc/runner.handler')
 const { registerEndpointHandlers } = await import('../../../src/main/ipc/endpoint.handler')
@@ -147,6 +150,7 @@ beforeEach(async () => {
   workspaceId = seedWorkspace(testDb)
   projectId = seedProject(testDb, workspaceId)
   registerImportExportHandlers()
+  registerSoapHandlers()
   registerRequestHandlers()
   registerRunnerHandlers()
   registerEndpointHandlers()
@@ -185,7 +189,7 @@ beforeEach(async () => {
   useRequestStore.getState().switchToTab('tab-scratch')
   useSoapStore.getState().switchToTab('tab-scratch')
 
-  const parsed = (await harness.invoke('import:wsdl:parseFile', twoPortWsdl())) as {
+  const parsed = (await parseWsdlText(twoPortWsdl())) as {
     error?: string
     data: { services: Array<{ ports: Array<{ name: string; endpointUrl: string }> }> }
   }
@@ -196,6 +200,33 @@ beforeEach(async () => {
 afterEach(() => {
   testDb.close()
 })
+
+/**
+ * A WSDL document as the resolver parses it (issue #339): a file picked in
+ * main's dialog, then `wsdl:parseFile` — the parse the URL flow returns too.
+ */
+async function parseWsdlText(content: string): Promise<{ error?: string; data: unknown }> {
+  const dir = mkdtempSync(join(tmpdir(), 'testnizer-330-ports-'))
+  try {
+    const file = join(dir, 'service.wsdl')
+    writeFileSync(file, content)
+    vi.mocked(electron.dialog.showOpenDialog).mockResolvedValueOnce({
+      canceled: false,
+      filePaths: [file],
+    })
+    const picked = (await harness.invoke('import:wsdl:pick', { kind: 'file' })) as {
+      data?: { handle: string }
+      error?: string
+    }
+    expect(picked.error).toBeUndefined()
+    return (await harness.invoke('wsdl:parseFile', {
+      projectId,
+      handle: picked.data?.handle,
+    })) as { error?: string; data: unknown }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
 
 /** An imported row (port A's Add), opened, with the full two-port WSDL loaded in the editor. */
 async function openWithTwoPorts(): Promise<string> {

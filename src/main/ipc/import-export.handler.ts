@@ -2,7 +2,7 @@ import { ipcMain, dialog } from 'electron'
 import { closeSync, openSync, readFileSync, readSync, statSync } from 'fs'
 import { randomUUID } from 'crypto'
 import { getDb } from '../db/database'
-import { parseWsdl, parseWsdlFromContent, type WsdlParseResult } from '../protocols/soap.engine'
+import { parseWsdl, type WsdlParseResult } from '../protocols/soap.engine'
 import { loadProto, type GrpcServiceDescription } from '../protocols/grpc.engine'
 import { ensureDefaultExtension, saveFileFiltersFor } from '../lib/save-file-filters'
 import { assertNotFolder, openFileDialogOptions } from '../lib/open-dialog'
@@ -65,7 +65,21 @@ import {
   openApiServersProblem,
 } from '../../shared/openapi-detect'
 import { boundedJson, dereferenceLocalRefs, newJsonBudget } from '../import/openapi-refs'
-import { withoutExternalWsdlRefs, wsdlRefsWarning } from '../import/wsdl-refs'
+import {
+  chooseWsdlRoot,
+  peekWsdlSource,
+  readPickedWsdl,
+  rememberWsdlSource,
+  requireWsdlSource,
+  takeWsdlRoot,
+  wsdlFailure,
+  wsdlLinkOf,
+  wsdlRootDetail,
+  wsdlSourcePick,
+  WSDL_FILE_FILTERS,
+} from '../import/wsdl'
+import type { WsdlLinkNote, WsdlSourceIssue } from '../../shared/wsdl-source'
+import { promptLocale } from '../lib/project-script-trust'
 import {
   assertImportableFile,
   importErrorText,
@@ -81,7 +95,7 @@ import {
 } from '../import/postman/v3/picked-folders'
 import { readV3Folder, V3InputError } from '../import/postman/v3'
 import { importPickedPostman, readPostmanArchive } from '../import/postman/archive'
-import { checkArchiveSize } from '../import/postman/zip'
+import { checkArchiveSize } from '../import/archive/zip'
 import { isZipMagic } from '../../shared/postman-detect'
 import { authToPostmanParts } from '../export/postman-v3/auth'
 import { exportedProjectVariables } from '../export/project-variables'
@@ -152,6 +166,15 @@ interface ImportResult {
   /** The `warnings` lines the renderer words in the UI language (`src/shared/import-warnings.ts`). */
   importWarnings?: ImportWarning[]
   error?: string
+  /** WSDL from the local file system (issue #339): the link every imported request stores, or null. */
+  wsdlLink?: string | null
+  /** Why `wsdlLink` is null. */
+  wsdlLinkNote?: WsdlLinkNote
+  /** The `warnings` as codes the renderer words in the UI language. */
+  wsdlIssues?: WsdlSourceIssue[]
+  /** A coded failure (`error` holds its English sentence). */
+  errorCode?: string
+  errorParams?: Record<string, string>
 }
 
 interface OpenApiPath {
@@ -350,6 +373,12 @@ function sampleOfSchema(
 
   return null
 }
+
+/** The WSDL folder dialog's title, in the UI language (issue #339). */
+const WSDL_FOLDER_DIALOG_TITLE = {
+  en: 'Import WSDL folder',
+  tr: 'WSDL klasörünü içe aktar',
+} as const
 
 export function registerImportExportHandlers(): void {
   // Fetch content from a URL (for importing from URL)
@@ -793,19 +822,49 @@ export function registerImportExportHandlers(): void {
     }
   })
 
-  ipcMain.handle('import:wsdl:parseFile', async (_event, content: string) => {
+  // ─── WSDL from the local file system (issue #339) ────────
+  // Main shows the dialog, reads the file / folder / .zip, resolves the
+  // references inside it and parses every root WSDL NOW (errors show before
+  // the destination step). The renderer gets a one-time handle + summary,
+  // never a path nor the content; `import:wsdl:inspect` previews one root,
+  // `import:wsdl` (and the SOAP editor's `wsdl:parseFile`) takes the handle.
+  ipcMain.handle('import:wsdl:pick', async (_event, request?: { kind?: 'file' | 'folder' }) => {
     try {
-      const result = await parseOwnWsdlContent(content)
-      if (!result.services?.length) {
-        return { success: false, error: 'No services found in this WSDL file.' }
-      }
-      return { success: true, data: result }
+      const kind = request?.kind === 'folder' ? 'folder' : 'file'
+      const result = await dialog.showOpenDialog(
+        kind === 'folder'
+          ? {
+              // In the UI language, like the native prompts (`ui.locale`).
+              title: WSDL_FOLDER_DIALOG_TITLE[await promptLocale()],
+              properties: ['openDirectory'],
+            }
+          : openFileDialogOptions({ properties: ['openFile'], filters: WSDL_FILE_FILTERS }),
+      )
+      if (result.canceled || result.filePaths.length === 0) return { success: true, data: null }
+      const source = await readPickedWsdl(result.filePaths[0], kind)
+      return { success: true, data: wsdlSourcePick(rememberWsdlSource(source), source) }
     } catch (e) {
-      return { success: false, error: importErrorText(e) }
+      return { success: false, ...wsdlFailure(e) }
     }
   })
 
+  ipcMain.handle(
+    'import:wsdl:inspect',
+    async (_event, request: { handle?: string; rootId?: string; projectId?: string }) => {
+      try {
+        const source = requireWsdlSource(peekWsdlSource(request?.handle))
+        const root = chooseWsdlRoot(source, request?.rootId)
+        return { success: true, data: await wsdlRootDetail(source, root, request?.projectId) }
+      } catch (e) {
+        return { success: false, ...wsdlFailure(e) }
+      }
+    },
+  )
+
   // ─── WSDL Import (create folder + endpoints) ─────────────
+  // `handle` + `rootId`: a local source picked through `import:wsdl:pick`
+  // (the handle is consumed). Otherwise the URL flow, unchanged. A WSDL's
+  // text never comes from the renderer any more (issue #339).
   ipcMain.handle(
     'import:wsdl',
     async (
@@ -816,8 +875,9 @@ export function registerImportExportHandlers(): void {
         createNewFolder?: boolean
         newFolderName?: string
         wsdlUrl?: string
-        wsdlContent?: string
         parsedWsdl?: WsdlParseResult
+        handle?: string
+        rootId?: string
       },
     ) => {
       try {
@@ -4828,11 +4888,30 @@ export async function importProto(payload: {
 
 type ParsedWsdl = WsdlParseResult & { warnings?: string[] }
 
-/** The preview's parse and the import's: a file's references to elsewhere are not followed. */
-async function parseOwnWsdlContent(raw: string): Promise<ParsedWsdl> {
-  const { content, removed } = withoutExternalWsdlRefs(raw)
-  const parsed: ParsedWsdl = await parseWsdlFromContent(content)
-  return removed > 0 ? { ...parsed, warnings: [wsdlRefsWarning(removed)] } : parsed
+/** A picked local WSDL (issue #339): the parsed root, its link and its coded warnings. */
+async function pickedWsdlForImport(payload: {
+  projectId: string
+  handle?: string
+  rootId?: string
+}): Promise<
+  | { parsed: ParsedWsdl; link: string | null; linkNote?: WsdlLinkNote; issues: WsdlSourceIssue[] }
+  | { failure: ImportResult }
+> {
+  try {
+    const { source, root } = takeWsdlRoot(payload.handle, payload.rootId)
+    const issues = [...source.warnings, ...root.issues]
+    const { link, linkNote } = await wsdlLinkOf(source, root, payload.projectId)
+    return { parsed: root.parsed as ParsedWsdl, link, linkNote, issues }
+  } catch (e) {
+    const f = wsdlFailure(e)
+    return {
+      failure: {
+        success: false,
+        error: f.error,
+        ...(f.errorCode ? { errorCode: f.errorCode, errorParams: { ...f.errorParams } } : {}),
+      },
+    }
+  }
 }
 
 async function importWsdl(payload: {
@@ -4841,25 +4920,33 @@ async function importWsdl(payload: {
   createNewFolder?: boolean
   newFolderName?: string
   wsdlUrl?: string
-  wsdlContent?: string
   parsedWsdl?: WsdlParseResult
+  handle?: string
+  rootId?: string
 }): Promise<ImportResult> {
   const warnings: string[] = []
   const db = getDb()
   const now = Date.now()
   let endpointCount = 0
   let folderCount = 0
+  // A local source: what every request stores to reopen its WSDL (issue #339).
+  let local: { link: string | null; linkNote?: WsdlLinkNote; issues: WsdlSourceIssue[] } | null =
+    null
 
   // Step 1: Get parsed WSDL (either pre-parsed or parse now)
   let parsed: ParsedWsdl
-  if (payload.parsedWsdl) {
+  if (payload.handle !== undefined) {
+    const picked = await pickedWsdlForImport(payload)
+    if ('failure' in picked) return picked.failure
+    parsed = picked.parsed
+    local = { link: picked.link, linkNote: picked.linkNote, issues: picked.issues }
+    warnings.push(...picked.issues.map((i) => i.text))
+  } else if (payload.parsedWsdl) {
     parsed = payload.parsedWsdl
   } else if (payload.wsdlUrl) {
     parsed = await parseWsdl(payload.wsdlUrl)
-  } else if (payload.wsdlContent) {
-    parsed = await parseOwnWsdlContent(payload.wsdlContent)
   } else {
-    return { success: false, error: 'No WSDL URL or content provided' }
+    return { success: false, error: 'No WSDL URL or local source provided' }
   }
 
   if (!parsed.services || parsed.services.length === 0) {
@@ -4935,7 +5022,8 @@ async function importWsdl(payload: {
             body: { type: 'xml', content: operation.exampleRequest },
             metadata: {
               soap: importedSoapRowMeta({
-                wsdlUrl: payload.wsdlUrl || '',
+                wsdlUrl: local ? '' : payload.wsdlUrl || '',
+                ...(local ? { wsdlFile: local.link, wsdlFileNote: local.linkNote } : {}),
                 serviceName: service.name,
                 portName: port.name,
                 operation,
@@ -4990,6 +5078,13 @@ async function importWsdl(payload: {
     endpointCount,
     folderCount,
     warnings: warnings.length > 0 ? warnings : undefined,
+    ...(local
+      ? {
+          wsdlLink: local.link,
+          ...(local.linkNote ? { wsdlLinkNote: local.linkNote } : {}),
+          wsdlIssues: local.issues,
+        }
+      : {}),
   }
 }
 

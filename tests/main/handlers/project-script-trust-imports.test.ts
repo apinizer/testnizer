@@ -221,10 +221,13 @@ const SCRIPT_FREE: Array<[string, Run]> = [
   ],
   [
     'WSDL',
+    // A file picked in main's dialog; the one-time handle is imported (issue #339).
     async (projectId) => {
-      const parsed = await call('import:wsdl:parseFile', text('import-export/sample.wsdl'))
-      expect(parsed.error).toBeUndefined()
-      return call('import:wsdl', { projectId, parsedWsdl: parsed.data })
+      pick.open = join(FIX, 'import-export/sample.wsdl')
+      const picked = await call<{ handle: string }>('import:wsdl:pick', { kind: 'file' })
+      pick.open = null
+      expect(picked.error).toBeUndefined()
+      return call('import:wsdl', { projectId, handle: picked.data?.handle })
     },
   ],
 ]
@@ -785,7 +788,10 @@ describe('no import channel is left unclassified', () => {
     'import:openFile': 'reads a file; writes no row',
     'import:pickPostmanFolder': 'reads a folder; writes no row',
     'import:wsdl:parse': 'parses; writes no row',
-    'import:wsdl:parseFile': 'parses; writes no row',
+    // Issue #339: a local WSDL is picked and previewed behind a one-time
+    // handle; `import:wsdl` (wrapped) writes the rows.
+    'import:wsdl:pick': 'reads a file / folder / zip; writes no row',
+    'import:wsdl:inspect': 'previews a pick; writes no row',
     'import:postmanEnvironment': 'variables only',
     'import:insomniaEnvironment': 'variables only',
   }

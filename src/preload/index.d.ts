@@ -602,9 +602,32 @@ import type {
   GitDiscardOutcome,
   GitPushOpts,
 } from '../shared/git-changes'
+import type {
+  WsdlLinkNote,
+  WsdlRootDetail,
+  WsdlSourceCode,
+  WsdlSourceFailure,
+  WsdlSourceIssue,
+  WsdlSourcePick,
+} from '../shared/wsdl-source'
 type CollectionExportIpcResult = IpcResult<string> & {
   skipped?: ExportSkippedItem[]
   notes?: string[]
+}
+
+/** A failed WSDL-source result: the English sentence + the code the renderer words (issue #339). */
+type WsdlSourceResult<T> = IpcResult<T> & WsdlSourceFailure
+
+/** The SOAP editor's view of one local root WSDL (`soap.parseWsdlFile` / `soap.parseWsdlLink`). */
+type LocalWsdlParse = WsdlParseResult & {
+  /** POSIX path of the WSDL inside the picked source (the link for `parseWsdlLink`'s root). */
+  path: string
+  /** Store as `metadata.soap.wsdlFile`: relative to the Working directory; null → see `linkNote`. */
+  link: string | null
+  linkNote?: WsdlLinkNote
+  referencedFiles: number
+  /** Scan warnings + refused / remote references (coded, `text` is the English fallback). */
+  issues: WsdlSourceIssue[]
 }
 
 /** A picked Postman v3 folder, as the Import modal shows it. */
@@ -688,15 +711,32 @@ interface ImportExportApi {
     folderId?: string | null
   }): Promise<IpcResult<ImportResult>>
   exportCurl(request: CurlExportRequest): Promise<IpcResult<string>>
+  /**
+   * `handle` (+ `rootId` when the pick has several roots): a local WSDL picked
+   * through `pickWsdlSource` (issue #339); the handle is consumed. The result
+   * then carries `wsdlLink` / `wsdlLinkNote` / `wsdlIssues`, and a coded
+   * failure `errorCode` / `errorParams`. Otherwise the URL flow, unchanged.
+   */
   importWsdl(payload: {
     projectId: string
     targetFolderId?: string | null
     createNewFolder?: boolean
     newFolderName?: string
     wsdlUrl?: string
-    wsdlContent?: string
     parsedWsdl?: WsdlParseResult
-  }): Promise<IpcResult<ImportResult>>
+    handle?: string
+    rootId?: string
+  }): Promise<
+    IpcResult<
+      ImportResult & {
+        wsdlLink?: string | null
+        wsdlLinkNote?: WsdlLinkNote
+        wsdlIssues?: WsdlSourceIssue[]
+        errorCode?: WsdlSourceCode
+        errorParams?: Record<string, string>
+      }
+    >
+  >
   importSoapUi(payload: {
     projectId: string
     content: string
@@ -708,7 +748,21 @@ interface ImportExportApi {
     folderId?: string | null
   }): Promise<IpcResult<ImportResult>>
   parseWsdlForImport(url: string): Promise<IpcResult<WsdlParseResult>>
-  parseWsdlFileForImport(content: string): Promise<IpcResult<WsdlParseResult>>
+  /**
+   * WSDL from the local file system (issue #339): main shows the dialog — a
+   * file (WSDL files / All Files filters; a .zip is read by its bytes) or a
+   * folder — reads and resolves it, parses every root WSDL and returns a
+   * one-time handle + summary. `data: null` = cancelled.
+   */
+  pickWsdlSource(request: {
+    kind: 'file' | 'folder'
+  }): Promise<WsdlSourceResult<WsdlSourcePick | null>>
+  /** One root of a pick, for the last step (the handle stays valid). `projectId` → the link preview. */
+  inspectWsdlRoot(request: {
+    handle: string
+    rootId: string
+    projectId?: string
+  }): Promise<WsdlSourceResult<WsdlRootDetail>>
   importProto(payload: {
     projectId: string
     protoPath: string
@@ -771,7 +825,17 @@ interface GenerateEnvelopePayload {
 
 interface SoapApi {
   parseWsdl(url: string): Promise<IpcResult<WsdlParseResult>>
-  parseWsdlFile(content: string): Promise<IpcResult<WsdlParseResult>>
+  /** A root of a `pickWsdlSource` pick, parsed for the editor (the handle is consumed). */
+  parseWsdlFile(request: {
+    projectId: string
+    handle: string
+    rootId?: string
+  }): Promise<WsdlSourceResult<LocalWsdlParse>>
+  /** Reload through a stored `metadata.soap.wsdlFile` link, in the current Working directory. */
+  parseWsdlLink(request: {
+    projectId: string
+    link: string
+  }): Promise<WsdlSourceResult<LocalWsdlParse>>
   execute(options: SoapExecutePayload): Promise<IpcResult<ApiResponse>>
   generateEnvelope(options: GenerateEnvelopePayload): Promise<IpcResult<string>>
 }

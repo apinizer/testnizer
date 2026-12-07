@@ -10,7 +10,8 @@
  * export builders on a test DB. Only the HTTP engine is replaced, to see the
  * request Run builds without reaching the network.
  */
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestDb, makeElectronMock, seedProject, seedWorkspace, setupHandlerHarness } from './helpers'
@@ -58,6 +59,7 @@ vi.mock('../../../src/main/protocols/http.engine', async (importOriginal) => ({
 }))
 
 const handlers = await import('../../../src/main/ipc/import-export.handler')
+const electron = await import('electron')
 const { registerEndpointHandlers } = await import('../../../src/main/ipc/endpoint.handler')
 const { registerSavedResponseHandlers } = await import('../../../src/main/ipc/saved-response.handler')
 const { registerMockHandlers } = await import('../../../src/main/ipc/mock.handler')
@@ -154,13 +156,30 @@ const IMPORTERS: Importer[] = [
     format: 'wsdl',
     name: 'WSDL',
     bases: ALL_BASES,
+    // A WSDL file picked in main's dialog (issue #339): the one-time handle
+    // goes to the import, the text never travels through the renderer.
     run: async (projectId, base) => {
-      const parsed = (await harness.invoke('import:wsdl:parseFile', fill('service.wsdl', base))) as {
-        data?: unknown
-        error?: string
+      const dir = mkdtempSync(join(tmpdir(), 'testnizer-matrix-wsdl-'))
+      try {
+        const file = join(dir, 'service.wsdl')
+        writeFileSync(file, fill('service.wsdl', base))
+        vi.mocked(electron.dialog.showOpenDialog).mockResolvedValueOnce({
+          canceled: false,
+          filePaths: [file],
+        })
+        const picked = (await harness.invoke('import:wsdl:pick', { kind: 'file' })) as {
+          data?: { handle: string; roots: Array<{ id: string }> }
+          error?: string
+        }
+        expect(picked.error).toBeUndefined()
+        return await harness.invoke('import:wsdl', {
+          projectId,
+          handle: picked.data?.handle,
+          rootId: picked.data?.roots[0]?.id,
+        })
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
       }
-      expect(parsed.error).toBeUndefined()
-      return harness.invoke('import:wsdl', { projectId, parsedWsdl: parsed.data })
     },
   },
   {

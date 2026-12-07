@@ -331,15 +331,19 @@ const api = {
       ipcRenderer.invoke('import:proto', payload),
     parseWsdlForImport: (url: string): Promise<unknown> =>
       ipcRenderer.invoke('import:wsdl:parse', url),
-    parseWsdlFileForImport: (content: string): Promise<unknown> =>
-      ipcRenderer.invoke('import:wsdl:parseFile', content),
+    pickWsdlSource: (request: unknown): Promise<unknown> =>
+      ipcRenderer.invoke('import:wsdl:pick', request),
+    inspectWsdlRoot: (request: unknown): Promise<unknown> =>
+      ipcRenderer.invoke('import:wsdl:inspect', request),
   },
 
   // ─── SOAP ─────────────────────────────────────────────────
   soap: {
     parseWsdl: (url: string): Promise<unknown> => ipcRenderer.invoke('wsdl:parse', url),
-    parseWsdlFile: (content: string): Promise<unknown> =>
-      ipcRenderer.invoke('wsdl:parseFile', content),
+    parseWsdlFile: (request: unknown): Promise<unknown> =>
+      ipcRenderer.invoke('wsdl:parseFile', request),
+    parseWsdlLink: (request: unknown): Promise<unknown> =>
+      ipcRenderer.invoke('wsdl:parseLink', request),
     execute: (options: unknown): Promise<unknown> => ipcRenderer.invoke('soap:execute', options),
     generateEnvelope: (options: unknown): Promise<unknown> =>
       ipcRenderer.invoke('soap:generateEnvelope', options),

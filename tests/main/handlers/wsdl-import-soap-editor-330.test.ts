@@ -18,7 +18,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   createTestDb,
@@ -51,6 +52,8 @@ class FakeStore {
 vi.mock('electron-store', () => ({ default: FakeStore }))
 
 const { registerImportExportHandlers } = await import('../../../src/main/ipc/import-export.handler')
+const { registerSoapHandlers } = await import('../../../src/main/ipc/soap.handler')
+const electron = await import('electron')
 const { registerRequestHandlers } = await import('../../../src/main/ipc/request.handler')
 const { registerRunnerHandlers } = await import('../../../src/main/ipc/runner.handler')
 const { registerEndpointHandlers } = await import('../../../src/main/ipc/endpoint.handler')
@@ -115,6 +118,7 @@ beforeEach(() => {
   workspaceId = seedWorkspace(testDb)
   projectId = seedProject(testDb, workspaceId)
   registerImportExportHandlers()
+  registerSoapHandlers()
   registerRequestHandlers()
   registerRunnerHandlers()
   registerEndpointHandlers()
@@ -183,15 +187,36 @@ async function parseFixture(): Promise<{
     services: Array<{ name: string; ports: Array<{ name: string; operations: ParsedOp[] }> }>
   }
 }> {
-  const parsed = (await harness.invoke('import:wsdl:parseFile', fixture('service.wsdl'))) as {
-    success: boolean
-    error?: string
-    data: {
-      services: Array<{ name: string; ports: Array<{ name: string; operations: ParsedOp[] }> }>
+  // The fixture as a file picked in main's dialog, parsed by the SOAP
+  // editor's resolver (issue #339) — the same parse the URL flow returns.
+  const dir = mkdtempSync(join(tmpdir(), 'testnizer-330-'))
+  try {
+    const file = join(dir, 'service.wsdl')
+    writeFileSync(file, fixture('service.wsdl'))
+    vi.mocked(electron.dialog.showOpenDialog).mockResolvedValueOnce({
+      canceled: false,
+      filePaths: [file],
+    })
+    const picked = (await harness.invoke('import:wsdl:pick', { kind: 'file' })) as {
+      data?: { handle: string }
+      error?: string
     }
+    expect(picked.error).toBeUndefined()
+    const parsed = (await harness.invoke('wsdl:parseFile', {
+      projectId,
+      handle: picked.data?.handle,
+    })) as {
+      success: boolean
+      error?: string
+      data: {
+        services: Array<{ name: string; ports: Array<{ name: string; operations: ParsedOp[] }> }>
+      }
+    }
+    expect(parsed.error).toBeUndefined()
+    return parsed
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
-  expect(parsed.error).toBeUndefined()
-  return parsed
 }
 
 /** The Import modal's URL path: the parse result plus the URL it came from. */

@@ -224,6 +224,17 @@ export function isConnectionErrorInfo(value: unknown): value is ConnectionErrorI
 const URL_IN_TEXT = /\b[a-z][a-z0-9+.-]*:\/\/[^\s'"<>()]+/gi
 
 /**
+ * A scheme-relative URL (`//user:pass@host/path?api_key=…`) — legal in a
+ * WSDL / XSD `location` (third review of issue #339). Only where a URL can
+ * start: text start, after whitespace, a quote, `=`, `(`, `<`, `[` or `,` —
+ * never the `//` inside `scheme://` or a path (`dir/a//b`), and never `// `.
+ */
+const SCHEME_RELATIVE_IN_TEXT = /(^|[\s'"“”‘’`=(<[,])\/\/([^\s'"“”‘’`<>()/][^\s'"“”‘’`<>()]*)/g
+
+/** Base for reading a relative context URL's userinfo / query (never contacted). */
+const CTX_BASE = 'http://ctx.invalid/'
+
+/**
  * An `Authorization` / `Proxy-Authorization` header written into the text
  * (`Authorization: Basic dXNlcjp0b2tlbg==`, git's `http.extraHeader=…` echo):
  * the scheme is kept, the credential after it goes.
@@ -235,18 +246,26 @@ const AUTHORIZATION_IN_TEXT =
  * Remove credentials from server / SDK text: URL userinfo and URL query /
  * fragment (`?token=…`), an `Authorization: <scheme> <credential>` header,
  * plus any literal userinfo or credential-named query value of the
- * connection URL. Bare origins are left untouched. The one owner of this rule:
- * connection errors (main) and git errors (`git-errors.ts`) both call it.
+ * connection URL. A scheme-relative URL (`//user:pass@host`) is a URL too.
+ * Bare origins are left untouched. The one owner of this rule: connection
+ * errors (main), git errors (`git-errors.ts`) and WSDL reference warnings
+ * (`wsdl-source.ts`) all call it.
  */
 export function scrubConnectionText(text: string, ctxUrl: string | undefined): string {
   let out = text
     .replace(URL_IN_TEXT, (m) =>
       m.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, '$1').replace(/[?#].*$/, ''),
     )
+    .replace(
+      SCHEME_RELATIVE_IN_TEXT,
+      (_m, head: string, rest: string) =>
+        `${head}//${rest.replace(/^[^/@\s]*@/, '').replace(/[?#].*$/, '')}`,
+    )
     .replace(AUTHORIZATION_IN_TEXT, (_m, head: string) => `${head}••••••`)
   if (ctxUrl) {
     try {
-      const u = new URL(ctxUrl)
+      // A relative / scheme-relative context (a WSDL reference) reads against a base.
+      const u = new URL(ctxUrl, CTX_BASE)
       const queryCredentials = [...u.searchParams.entries()]
         // Query names are ARGUMENTS: the shared argument rule (whole words —
         // `sig`, `api_key`, `access_token`) is the one History / Console use

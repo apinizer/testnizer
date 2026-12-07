@@ -26,6 +26,11 @@ import {
   type PostmanFolderPickInfo,
 } from './PostmanFolderSource'
 import ImportResultPanel, { type ImportReport } from './ImportResultPanel'
+import { WsdlFolderSource, WsdlSourceSummary } from './WsdlLocalSource'
+import { useWsdlLocalSource } from './use-wsdl-local-source'
+import WsdlRootChooser from '../shared/WsdlRootChooser'
+import { translatedWsdlWarnings, wsdlFailureText } from '../../lib/wsdl-source-text'
+import type { WsdlSourceIssue } from '../../../shared/wsdl-source'
 import {
   classifyPostmanText,
   isPostmanVariablesKind,
@@ -233,6 +238,18 @@ export default function ImportModal() {
   // Result step (issue #276): warnings an importer returned, shown before closing.
   const [importReport, setImportReport] = useState<ImportReport | null>(null)
 
+  // A WSDL file / folder / .zip from disk (issue #339): main holds it behind a
+  // one-time handle; the card keeps the handle, the chosen root and its detail.
+  const wsdlLocal = useWsdlLocalSource({
+    projectId: activeProjectId,
+    setLoading: setImportLoading,
+    setError: setImportError,
+    onReady: (suggestedName) => {
+      setWsdlParsed(null)
+      goToFolderStep(suggestedName)
+    },
+  })
+
   // Which Postman artifact the pending file is — one classifier for the
   // modal and the importer. Environment / globals files never get a folder.
   const selectedFormatId = IMPORT_FORMATS[selectedIdx]?.id
@@ -277,6 +294,7 @@ export default function ImportModal() {
     setTargetFolderId(null)
     setImporting(false)
     setWsdlParsed(null)
+    wsdlLocal.reset()
     setCurlPasteText('')
     setImportReport(null)
   }
@@ -352,9 +370,11 @@ export default function ImportModal() {
     if (step === 3) {
       setStep(2)
       setImportError('')
+      wsdlLocal.backToSource()
     } else if (step === 2) {
       setStep(1)
       setImportError('')
+      wsdlLocal.reset()
     }
   }
 
@@ -378,6 +398,7 @@ export default function ImportModal() {
         if (parseResult?.success && parseResult.data) {
           const parsed = parseResult.data as WsdlParseResult
           setWsdlParsed(parsed)
+          wsdlLocal.reset()
           const suggestName = parsed.services.length > 0 ? parsed.services[0].name : 'WSDL Import'
           goToFolderStep(suggestName)
         } else {
@@ -439,6 +460,8 @@ export default function ImportModal() {
 
   /** Handle file selection — store content and go to step 3 */
   async function handleImportFile() {
+    // WSDL: main reads the file (or .zip) and the schemas next to it (issue #339).
+    if (selectedFormat.id === 'wsdl') return wsdlLocal.pickSource('file')
     setImportLoading(true)
     setImportError('')
 
@@ -482,25 +505,12 @@ export default function ImportModal() {
         return
       }
 
-      if (selectedFormat.id === 'wsdl') {
-        const parseResult = await window.api?.importExport?.parseWsdlFileForImport(fileData.content)
-        if (parseResult?.success && parseResult.data) {
-          const parsed = parseResult.data as WsdlParseResult
-          setWsdlParsed(parsed)
-          const suggestName = parsed.services.length > 0 ? parsed.services[0].name : 'WSDL Import'
-          setPendingFileContent(fileData.content)
-          goToFolderStep(suggestName)
-        } else {
-          setImportError(parseResult?.error || 'Failed to parse WSDL file')
-        }
-      } else {
-        // Store file content + path and proceed to folder selection
-        setPendingFileContent(fileData.content)
-        setPendingFilePath(fileData.filePath)
-        const fname = fileData.filePath.split('/').pop()?.split('\\').pop() || selectedFormat.name
-        setPendingFileName(fname.replace(/\.[^.]+$/, ''))
-        goToFolderStep(fname.replace(/\.[^.]+$/, ''))
-      }
+      // Store file content + path and proceed to folder selection
+      setPendingFileContent(fileData.content)
+      setPendingFilePath(fileData.filePath)
+      const fname = fileData.filePath.split('/').pop()?.split('\\').pop() || selectedFormat.name
+      setPendingFileName(fname.replace(/\.[^.]+$/, ''))
+      goToFolderStep(fname.replace(/\.[^.]+$/, ''))
     } catch (err) {
       setImportError((err as Error).message || 'Import failed')
     } finally {
@@ -548,8 +558,10 @@ export default function ImportModal() {
   /** Final import with folder selection (step 3) */
   async function handleFinalImport() {
     if (!activeProjectId) return
-    // For WSDL we use wsdlParsed, for a Postman folder its handle, for others pendingFileContent
-    if (!wsdlParsed && !pendingFileContent && !pendingFolder) return
+    // WSDL: the URL's parse or the local pick's handle; a Postman folder: its
+    // handle; the others: pendingFileContent.
+    const wsdlPick = selectedFormat.id === 'wsdl' ? wsdlLocal.importPayload() : null
+    if (!wsdlParsed && !wsdlPick && !pendingFileContent && !pendingFolder) return
     setImporting(true)
     setImportError('')
 
@@ -601,6 +613,9 @@ export default function ImportModal() {
             data?: {
               success?: boolean
               error?: string
+              errorCode?: string
+              errorParams?: Record<string, string>
+              wsdlIssues?: WsdlSourceIssue[]
               warnings?: string[]
               importWarnings?: ImportWarning[]
               endpointCount?: number
@@ -612,7 +627,18 @@ export default function ImportModal() {
           }
         | undefined
 
-      if (fmtId === 'wsdl') {
+      if (fmtId === 'wsdl' && wsdlPick) {
+        // A local WSDL (issue #339): main takes the handle — a failed import
+        // needs the source picked again.
+        usedFolderHandle = true
+        importResult = (await window.api?.importExport?.importWsdl({
+          projectId: pid,
+          targetFolderId: folderId,
+          createNewFolder: false, // folder already created above if needed
+          handle: wsdlPick.handle,
+          rootId: wsdlPick.rootId,
+        })) as typeof importResult
+      } else if (fmtId === 'wsdl') {
         importResult = (await window.api?.importExport?.importWsdl({
           projectId: pid,
           targetFolderId: folderId,
@@ -765,7 +791,11 @@ export default function ImportModal() {
         }
         // Anything skipped or degraded is listed before the modal closes
         // (issue #276) — a toast cannot hold the list.
-        const warnings = importResult?.data?.warnings ?? []
+        // A local WSDL's coded warnings in the UI language (issue #339).
+        const warnings = translatedWsdlWarnings(
+          importResult?.data?.warnings ?? [],
+          importResult?.data?.wsdlIssues,
+        )
         if (warnings.length > 0) {
           setImportReport({
             endpointCount: importResult?.data?.endpointCount,
@@ -791,14 +821,23 @@ export default function ImportModal() {
         // after the modal closes on a successful retry. The parse-step
         // errors above stay in the modal because they relate to the
         // current input field.
-        const errMsg = importResult?.data?.error || importResult?.error || t('toast.importFailed')
+        // A local WSDL's coded failure in the UI language; any other
+        // importer's `error` as it wrote it (issue #339).
+        const errMsg =
+          wsdlFailureText(importResult?.data) || importResult?.error || t('toast.importFailed')
         toast.error(errMsg)
         setImportError(errMsg)
         // The folder handle is spent: back to the source step to pick again.
-        if (usedFolderHandle) setStep(2)
+        if (usedFolderHandle) {
+          wsdlLocal.reset()
+          setStep(2)
+        }
       }
     } catch (err) {
-      if (usedFolderHandle) setStep(2)
+      if (usedFolderHandle) {
+        wsdlLocal.reset()
+        setStep(2)
+      }
       toast.error((err as Error).message || t('toast.importFailed'))
       setImportError((err as Error).message || 'Import failed')
     } finally {
@@ -1084,11 +1123,39 @@ export default function ImportModal() {
                   {selectedFormat.id === 'postman' && (
                     <div className="mt-1.5 text-[var(--hint)]">{t('import.postmanFileHint')}</div>
                   )}
+                  {selectedFormat.id === 'wsdl' && (
+                    <div className="mt-1.5 text-[var(--hint)]">{t('import.wsdlFileHint')}</div>
+                  )}
                 </div>
+              )}
+
+              {selectedFormat.id === 'wsdl' && (
+                <>
+                  <div className="flex items-center gap-3">
+                    <div className="h-px flex-1 bg-[var(--border)]" />
+                    <span className="text-[var(--hint)]">{t('import.or')}</span>
+                    <div className="h-px flex-1 bg-[var(--border)]" />
+                  </div>
+                  <WsdlFolderSource
+                    loading={importLoading}
+                    onPick={() => wsdlLocal.pickSource('folder')}
+                  />
+                </>
+              )}
+
+              {selectedFormat.id === 'wsdl' && wsdlLocal.choosing && wsdlLocal.pick && (
+                <WsdlRootChooser
+                  sourceName={wsdlLocal.pick.name}
+                  roots={wsdlLocal.pick.roots}
+                  value={wsdlLocal.rootId}
+                  onChange={wsdlLocal.setRootId}
+                />
               )}
 
               {importError && (
                 <div
+                  role="alert"
+                  data-testid="import-error"
                   className="rounded-lg px-3 py-2"
                   style={{ background: '#fff0f0', color: '#cc2200', border: '1px solid #f5b3b3' }}
                 >
@@ -1105,13 +1172,29 @@ export default function ImportModal() {
               >
                 {'\u2190'} {t('import.back')}
               </button>
-              <button
-                type="button"
-                onClick={handleClose}
-                className="cursor-pointer rounded-[7px] border-[1.5px] border-[var(--border2)] bg-[var(--white)] px-3 py-1.5 text-[var(--sub)] transition-colors hover:bg-[var(--bg)]"
-              >
-                {t('import.cancel')}
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="cursor-pointer rounded-[7px] border-[1.5px] border-[var(--border2)] bg-[var(--white)] px-3 py-1.5 text-[var(--sub)] transition-colors hover:bg-[var(--bg)]"
+                >
+                  {t('import.cancel')}
+                </button>
+                {selectedFormat.id === 'wsdl' && wsdlLocal.choosing && (
+                  <button
+                    type="button"
+                    data-testid="import-wsdl-root-next"
+                    onClick={wsdlLocal.confirmRoot}
+                    disabled={!wsdlLocal.rootId || importLoading}
+                    className="flex cursor-pointer items-center gap-1.5 rounded-[7px] border-none bg-[var(--accent)] px-[18px] py-[7px] font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {importLoading && (
+                      <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                    )}
+                    {t('import.next')} {'\u2192'}
+                  </button>
+                )}
+              </div>
             </div>
           </>
         )}
@@ -1166,6 +1249,10 @@ export default function ImportModal() {
               )}
 
               {pendingFolder && <PostmanFolderSummary pick={pendingFolder} />}
+
+              {selectedFormat.id === 'wsdl' && wsdlLocal.pick && wsdlLocal.detail && (
+                <WsdlSourceSummary pick={wsdlLocal.pick} detail={wsdlLocal.detail} />
+              )}
 
               {/* Postman environment / globals: no destination folder */}
               {envOnlyImport && (
@@ -1314,6 +1401,8 @@ export default function ImportModal() {
 
               {importError && (
                 <div
+                  role="alert"
+                  data-testid="import-error"
                   className="rounded-lg px-3 py-2"
                   style={{ background: '#fff0f0', color: '#cc2200', border: '1px solid #f5b3b3' }}
                 >

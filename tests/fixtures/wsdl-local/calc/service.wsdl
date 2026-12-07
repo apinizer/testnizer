@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Calculator: the service; its interface and types live in other files. -->
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                  xmlns:tns="http://example.test/calc"
+                  xmlns:c="http://example.test/common"
+                  targetNamespace="http://example.test/calc">
+  <!-- node-soap resolves a type prefix (c:Money in xsd/calc-elements.xsd)
+       against the WSDL's own declarations, so `c` is declared here too. -->
+  <wsdl:import namespace="http://example.test/calc" location="calc-interface.wsdl"/>
+  <wsdl:types>
+    <xsd:schema targetNamespace="http://example.test/calc/types" elementFormDefault="qualified">
+      <xsd:include schemaLocation="xsd/calc-elements.xsd"/>
+      <xsd:import namespace="http://example.test/common" schemaLocation="xsd/common/money.xsd"/>
+    </xsd:schema>
+  </wsdl:types>
+  <wsdl:service name="CalculatorService">
+    <wsdl:port name="CalculatorPort" binding="tns:CalculatorBinding">
+      <soap:address location="http://calc.example.test/soap"/>
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>

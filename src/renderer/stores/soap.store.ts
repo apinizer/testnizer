@@ -41,6 +41,7 @@ import {
 } from '../../shared/soap-transport'
 import { isWsSecurityEnabled, resolveWsSecurityVariables } from '../../shared/soap-wsse'
 import { SOAP_MANUAL_SAMPLE } from '../../shared/soap-meta'
+import type { WsdlLinkNote, WsdlSourceIssue, WsdlSourcePick } from '../../shared/wsdl-source'
 import { t } from '../lib/i18n'
 
 /**
@@ -49,6 +50,9 @@ import { t } from '../lib/i18n'
  */
 interface SoapEndpointMeta {
   wsdlUrl?: string
+  /** A WSDL loaded from disk (issue #339): its link in the Working directory, or why none. */
+  wsdlFile?: string | null
+  wsdlFileNote?: WsdlLinkNote | null
   serviceName?: string
   portName?: string
   operationName?: string
@@ -61,9 +65,39 @@ interface SoapEndpointMeta {
   exampleResponse?: string
 }
 
+/**
+ * A picked WSDL file or .zip with several root WSDLs, waiting for the user's
+ * choice (issue #339): main's one-time handle and the roots (`pick`), the
+ * project the pick started in (its Working directory decides the link) and
+ * the root chosen so far.
+ */
+export interface SoapWsdlChoice {
+  pick: WsdlSourcePick
+  projectId: string
+  rootId: string | null
+}
+
 /** Snapshot of SOAP state for per-tab caching */
-interface TabSoapState extends WithheldState {
+export interface TabSoapState extends WithheldState {
   wsdlUrl: string
+  /**
+   * A WSDL loaded from the local file system (issue #339): its path relative
+   * to the project's Working directory (`metadata.soap.wsdlFile`) — the
+   * editor reloads the operations through it — or null and `wsdlFileNote`
+   * says why there is no link. Not a credential: a relative file path.
+   */
+  wsdlFile: string | null
+  wsdlFileNote: WsdlLinkNote | null
+  /** Reloading through `wsdlFile` failed (coded, worded by the editor). */
+  wsdlLinkError: WsdlSourceIssue | null
+  /**
+   * The root chooser of "Load from file", open on this tab. In the slice, not
+   * in the editor component: Workbench remounts the editor on a tab switch,
+   * and leaving the tab must not lose the choice — nor show it on another
+   * tab. Never stored or copied (`idleSoap`): main's handle is one-time and
+   * expires.
+   */
+  wsdlFileChoice: SoapWsdlChoice | null
   parsedWsdl: WsdlParseResult | null
   /** A WSDL parse started on this tab is in flight. */
   isLoading: boolean
@@ -91,8 +125,12 @@ interface TabSoapState extends WithheldState {
 
 export type SoapMode = 'wsdl' | 'manual'
 
-interface SoapStore extends WithheldState {
+export interface SoapStore extends WithheldState {
   wsdlUrl: string
+  wsdlFile: string | null
+  wsdlFileNote: WsdlLinkNote | null
+  wsdlLinkError: WsdlSourceIssue | null
+  wsdlFileChoice: SoapWsdlChoice | null
   parsedWsdl: WsdlParseResult | null
   isLoading: boolean
   parseError: string | null
@@ -192,6 +230,10 @@ const defaultWsSecurity: WsSecurityConfig = {
 function extractSoapTabState(s: SoapStore): TabSoapState {
   return {
     wsdlUrl: s.wsdlUrl,
+    wsdlFile: s.wsdlFile,
+    wsdlFileNote: s.wsdlFileNote,
+    wsdlLinkError: s.wsdlLinkError,
+    wsdlFileChoice: s.wsdlFileChoice,
     parsedWsdl: s.parsedWsdl,
     isLoading: s.isLoading,
     parseError: s.parseError,
@@ -215,6 +257,10 @@ function extractSoapTabState(s: SoapStore): TabSoapState {
 function emptySoapTabState(): TabSoapState {
   return {
     wsdlUrl: '',
+    wsdlFile: null,
+    wsdlFileNote: null,
+    wsdlLinkError: null,
+    wsdlFileChoice: null,
     parsedWsdl: null,
     isLoading: false,
     parseError: null,
@@ -365,9 +411,9 @@ function portSelection(port: WsdlPort, tabUrl: string): Partial<TabSoapState> {
   }
 }
 
-/** What is stored and what Duplicate Tab copies: the slice without a parse in flight. */
+/** What is stored and what Duplicate Tab copies: the slice without a parse in flight or a pending root choice. */
 function idleSoap(st: TabSoapState): TabSoapState {
-  return { ...st, isLoading: false, parseError: null }
+  return { ...st, isLoading: false, parseError: null, wsdlLinkError: null, wsdlFileChoice: null }
 }
 
 const STORAGE_KEY = 'testnizer-soap'
@@ -430,6 +476,7 @@ export const useSoapStore = create<SoapStore>((set, get) => ({
     persisted.current.manualOperationNamespace ?? SOAP_MANUAL_SAMPLE.operationNamespace,
   // Transient — never restored
   isLoading: false,
+  wsdlFileChoice: null,
   parseError: null,
   _inflightByTab: {},
   _tabStates: persisted._tabStates,
@@ -477,6 +524,11 @@ export const useSoapStore = create<SoapStore>((set, get) => ({
         patchOwner({
           parsedWsdl: parsed,
           isLoading: false,
+          // The WSDL now comes from the URL, not from a file (issue #339).
+          wsdlFile: null,
+          wsdlFileNote: null,
+          wsdlLinkError: null,
+          wsdlFileChoice: null,
           ...(svc ? { selectedService: svc.name } : {}),
           ...(port ? { selectedPort: port.name, endpointUrl: port.endpointUrl } : {}),
           ...(op
@@ -796,6 +848,9 @@ export const useSoapStore = create<SoapStore>((set, get) => ({
 
       set({
         wsdlUrl: soapMeta.wsdlUrl || '',
+        wsdlFile: soapMeta.wsdlFile || null,
+        wsdlFileNote: soapMeta.wsdlFile ? null : (soapMeta.wsdlFileNote ?? null),
+        wsdlLinkError: null,
         parsedWsdl: syntheticWsdl,
         isLoading: false,
         parseError: null,
@@ -818,6 +873,9 @@ export const useSoapStore = create<SoapStore>((set, get) => ({
       set({
         mode: 'manual',
         wsdlUrl: '',
+        wsdlFile: null,
+        wsdlFileNote: null,
+        wsdlLinkError: null,
         parsedWsdl: null,
         isLoading: false,
         parseError: null,
@@ -864,6 +922,9 @@ export const useSoapStore = create<SoapStore>((set, get) => ({
   reset: () =>
     set({
       wsdlUrl: '',
+      wsdlFile: null,
+      wsdlFileNote: null,
+      wsdlLinkError: null,
       parsedWsdl: null,
       isLoading: false,
       parseError: null,
@@ -910,7 +971,8 @@ attachTabbedPersist(
 // Issue #247: a user edit to a withheld value drops its marker.
 trackCredentialEdits(useSoapStore, SOAP_CREDENTIALS)
 
-function flattenSchema(schema: Record<string, unknown>): Record<string, string> {
+/** An operation's input schema as the Form tab's flat `a.b` fields (all empty). */
+export function flattenSchema(schema: Record<string, unknown>): Record<string, string> {
   const result: Record<string, string> = {}
   for (const [key, val] of Object.entries(schema)) {
     if (typeof val === 'string') {

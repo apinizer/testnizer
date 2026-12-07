@@ -15,6 +15,8 @@ import { recordStoredAuth } from './stored-auth-credentials'
 import { useSoapStore } from '../stores/soap.store'
 import { isManualSoapMeta } from '../../shared/soap-transport'
 import { soapRowMeta } from '../../shared/soap-meta'
+import { isWsdlLinkNote } from '../../shared/wsdl-source'
+import { reloadSoapWsdlLink } from './soap-wsdl-file'
 import { useWebSocketStore } from '../stores/websocket.store'
 import { useSseStore } from '../stores/sse.store'
 import { useSocketIOStore } from '../stores/socketio.store'
@@ -116,6 +118,10 @@ export function snapshotProtocol(tab: Tab): ProtocolSnapshot {
         soap: soapRowMeta({
           mode: soap.mode,
           wsdlUrl: soap.wsdlUrl,
+          // A WSDL loaded from disk (issue #339): its Working-directory link
+          // or why it has none — so a reopened request reloads its operations.
+          wsdlFile: soap.wsdlFile,
+          wsdlFileNote: soap.wsdlFileNote,
           selectedService: soap.selectedService,
           selectedPort: soap.selectedPort,
           selectedOperation: soap.selectedOperation,
@@ -495,6 +501,10 @@ function applyProtocolMetadata(protocol: string, metadata: unknown): void {
     const endpointUrl = str(s.endpointUrl) || req.url || ''
     const rawXml = str(s.rawXml) ?? (req.body?.type === 'xml' ? req.body.content || '' : '')
     const wsdlUrl = str(s.wsdlUrl)
+    // A WSDL loaded from disk (issue #339): its link, or why it has none.
+    // Ctrl+S writes both in either mode, so both modes read them back.
+    const wsdlFile = str(s.wsdlFile) || null
+    const wsdlFileNote = !wsdlFile && isWsdlLinkNote(s.wsdlFileNote) ? s.wsdlFileNote : null
     const operationName = str(s.operationName ?? s.selectedOperation)
     // Explicit mode when present; older rows have none (shared rule — the
     // Runner classifies the row with the same `isManualSoapMeta`).
@@ -520,6 +530,9 @@ function applyProtocolMetadata(protocol: string, metadata: unknown): void {
       // synthetic WSDL is fabricated and the Manual form + raw body render.
       soap.loadFromEndpoint({ url: endpointUrl, body: { type: 'xml', content: rawXml } })
       soap.setMode('manual')
+      // That branch starts from no WSDL source; the link stays with the row
+      // (a reopen + Ctrl+S dropped it — review of issue #339).
+      useSoapStore.setState({ wsdlFile, wsdlFileNote })
       restoreWsSecurity(s.wsSecurity)
       restoreManualFields()
       return
@@ -530,6 +543,8 @@ function applyProtocolMetadata(protocol: string, metadata: unknown): void {
       body: { type: 'xml', content: rawXml },
       soap: {
         wsdlUrl,
+        wsdlFile,
+        wsdlFileNote,
         // snapshotProtocol writes `selectedService/Port/Operation`;
         // SoapEndpointMeta wants `serviceName/portName/operationName`.
         // Accept both shapes so older rows still load.
@@ -553,6 +568,9 @@ function applyProtocolMetadata(protocol: string, metadata: unknown): void {
     soap.setMode('wsdl')
     restoreWsSecurity(s.wsSecurity)
     restoreManualFields()
+    // Opened from a file link and no URL (issue #339): reload every operation
+    // of that WSDL once, now — the row only stores the selected one.
+    if (wsdlFile && !wsdlUrl?.trim()) void reloadSoapWsdlLink()
     return
   }
 

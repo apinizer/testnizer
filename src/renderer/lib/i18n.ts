@@ -1201,6 +1201,143 @@ const translations: Record<Locale, Record<string, string>> = {
     'import.postmanFileHint':
       'A collection, environment or globals file (JSON or YAML), or a .zip: a Postman data export, zipped collection files or a zipped v3 folder.',
     'import.zipFromFileOnly': 'This URL returns a .zip archive. Download it and import the file.',
+    'import.wsdlFileHint':
+      'XSD files next to the WSDL are read automatically. A .zip of the WSDL and its schemas works too.',
+    'import.wsdlFolder.label': 'Import from folder',
+    'import.wsdlFolder.button': 'Choose folder',
+    'import.wsdlFolder.hint': "The folder's WSDL and XSD files are read together.",
+    'import.wsdlRoot.title': 'Choose the main WSDL',
+    'import.wsdlRoot.hint':
+      '“{name}” holds several WSDL files that no other WSDL imports. Choose the one to import.',
+    'import.wsdlRoot.serviceCountOne': '{count} service',
+    'import.wsdlRoot.serviceCount': '{count} services',
+    'import.wsdlSource.readyFile': 'Ready to import file:',
+    'import.wsdlSource.readyFolder': 'Ready to import folder:',
+    'import.wsdlSource.readyZip': 'Ready to import archive:',
+    'import.wsdlSource.mainWsdl': 'Main WSDL:',
+    'import.wsdlSource.referencedOne': '{count} referenced file read',
+    'import.wsdlSource.referenced': '{count} referenced files read',
+    'import.wsdlSource.linkPreview':
+      'The WSDL path will be stored relative to the Working directory: {link}',
+    'import.wsdlSource.notePreview.noWorkingDirectory':
+      'No WSDL link will be stored: the project has no Working directory. Set Project Settings → Working directory to a folder that holds the WSDL to keep a link that works on every machine.',
+    'import.wsdlSource.notePreview.invalidWorkingDirectory':
+      'No WSDL link will be stored: Project Settings → Working directory is not an absolute folder path.',
+    'import.wsdlSource.notePreview.outsideWorkingDirectory':
+      'No WSDL link will be stored: the WSDL is outside Project Settings → Working directory.',
+    'import.wsdlSource.notePreview.zipSource':
+      'No WSDL link will be stored: the WSDL comes from a .zip archive. Extract the archive into the Working directory and import from there to keep a link.',
+    'import.wsdlSource.warningsOne': '{count} warning',
+    'import.wsdlSource.warnings': '{count} warnings',
+
+    // Local WSDL file / folder / .zip (issue #339): src/shared/wsdl-source.ts codes.
+    // EN must equal main's text (tests/renderer/wsdl-source-codes.test.ts).
+    'wsdlSource.WSDL_NOT_XML': '“{name}” is not an XML file, so it is not a WSDL.',
+    'wsdlSource.WSDL_ROOT_ELEMENT':
+      '“{name}” is not a WSDL: its root element is <{root}>, not a WSDL 1.1 <definitions>.',
+    'wsdlSource.WSDL_ROOT_NAMESPACE':
+      '“{name}” is not a WSDL: its root element <{root}> is in the namespace “{namespace}”, not in the WSDL 1.1 namespace.',
+    'wsdlSource.WSDL_20_UNSUPPORTED':
+      '“{name}” is a WSDL 2.0 document (<{root}>). Only WSDL 1.1 (<definitions>) can be imported.',
+    'wsdlSource.WSDL_NONE_FOUND':
+      'No WSDL was found in “{name}”. A WSDL is an XML file whose root element is <wsdl:definitions>; its file extension does not matter.',
+    'wsdlSource.WSDL_PICKED_FOLDER':
+      '“{name}” is a folder, not a file. Choose the folder with “Choose folder”.',
+    'wsdlSource.WSDL_PICKED_SYMLINK':
+      '“{name}” is a symbolic link. Pick the file or folder it points to.',
+    'wsdlSource.WSDL_PICKED_NOT_FILE': '“{name}” is not a regular file.',
+    'wsdlSource.WSDL_UNREADABLE': '“{name}” could not be read: {detail}',
+    'wsdlSource.WSDL_TOO_MANY_ENTRIES':
+      'The folder holds more than {limit} files and folders. Pick the folder that holds the WSDL and its schemas.',
+    'wsdlSource.WSDL_TOO_DEEP': 'The folder is nested deeper than {limit} levels (“{path}”).',
+    'wsdlSource.WSDL_TOO_MANY_FILES': 'The source holds more than {limit} XML files.',
+    'wsdlSource.WSDL_TOO_MANY_BYTES': 'The XML files add up to more than {limitMb} MB.',
+    'wsdlSource.WSDL_FILE_TOO_LARGE': '“{path}” is larger than {limitMb} MB.',
+    'wsdlSource.WSDL_ZIP_TOO_LARGE':
+      'The .zip archive was refused: the file is larger than {limitMb} MB.',
+    'wsdlSource.WSDL_ZIP_NOT_ZIP': 'The file is not a .zip archive.',
+    'wsdlSource.WSDL_ZIP_DAMAGED':
+      'The file is not a readable .zip archive (it is damaged or incomplete).',
+    'wsdlSource.WSDL_ZIP_UNREADABLE': 'The .zip archive could not be read ({detail}).',
+    'wsdlSource.WSDL_ZIP_TOO_MANY_ENTRIES':
+      'The .zip archive was refused: it holds more than {limit} entries.',
+    'wsdlSource.WSDL_ZIP_TOO_MANY_BYTES':
+      'The .zip archive was refused: its entries add up to more than {limitMb} MB uncompressed.',
+    'wsdlSource.WSDL_ZIP_ENTRY_NUL':
+      'The .zip archive was refused: the entry “{entry}” contains a NUL character.',
+    'wsdlSource.WSDL_ZIP_ENTRY_BACKSLASH':
+      'The .zip archive was refused: the entry “{entry}” contains a backslash.',
+    'wsdlSource.WSDL_ZIP_ENTRY_ABSOLUTE':
+      'The .zip archive was refused: the entry “{entry}” is an absolute path.',
+    'wsdlSource.WSDL_ZIP_ENTRY_ESCAPES':
+      'The .zip archive was refused: the entry “{entry}” climbs out of the archive with “..”.',
+    'wsdlSource.WSDL_ZIP_ENTRY_EMPTY_SEGMENT':
+      'The .zip archive was refused: the entry “{entry}” has an empty or “.” path segment.',
+    'wsdlSource.WSDL_ZIP_ENTRY_DUPLICATE':
+      'The .zip archive was refused: the entry “{entry}” appears twice.',
+    'wsdlSource.WSDL_ZIP_ENTRY_SYMLINK':
+      'The .zip archive was refused: the entry “{entry}” is a symbolic link.',
+    'wsdlSource.WSDL_ZIP_ENTRY_ENCRYPTED':
+      'The .zip archive was refused: the entry “{entry}” is encrypted (password-protected archives are not supported).',
+    'wsdlSource.WSDL_ZIP_ENTRY_TOO_LARGE':
+      'The .zip archive was refused: the entry “{entry}” is larger than {limitMb} MB uncompressed.',
+    'wsdlSource.WSDL_ZIP_ENTRY_BOMB':
+      'The .zip archive was refused: the entry “{entry}” expands more than {ratio} times (a zip bomb?).',
+    'wsdlSource.WSDL_ZIP_ENTRY_INFLATES':
+      'The .zip archive was refused: the entry “{entry}” inflates past its declared size.',
+    'wsdlSource.WSDL_ZIP_COMPRESSION':
+      'The .zip archive was refused: an entry uses an unsupported compression method.',
+    'wsdlSource.WSDL_ZIP_SIZE_MISMATCH':
+      "The .zip archive was refused: an entry's size does not match the archive's directory (damaged or crafted archive).",
+    'wsdlSource.WSDL_PARSE_FAILED': '“{path}” could not be parsed: {detail}',
+    'wsdlSource.WSDL_NO_SERVICES': '“{path}” defines no service, so there is nothing to import.',
+    'wsdlSource.WSDL_PICK_EXPIRED': 'The picked WSDL expired. Pick it again.',
+    'wsdlSource.WSDL_UNKNOWN_ROOT': 'The chosen WSDL is not part of this pick. Pick it again.',
+    'wsdlSource.WSDL_ROOT_REQUIRED':
+      'This source holds several WSDL files. Choose the one to import.',
+    'wsdlSource.WSDL_LINK_NO_WORKING_DIRECTORY':
+      'This request links to the WSDL “{link}” in the Working directory, but Project Settings → Working directory is not set.',
+    'wsdlSource.WSDL_LINK_INVALID_WORKING_DIRECTORY':
+      'Project Settings → Working directory must be an absolute folder path (it is “{dir}”).',
+    'wsdlSource.WSDL_LINK_INVALID':
+      'The WSDL link “{link}” is not a relative path inside the Working directory.',
+    'wsdlSource.WSDL_LINK_OUTSIDE':
+      'The WSDL link “{link}” resolves outside Project Settings → Working directory (“{dir}”).',
+    'wsdlSource.WSDL_LINK_MISSING':
+      'The WSDL file “{link}” was not found in Project Settings → Working directory (“{dir}”).',
+    'wsdlSource.WSDL_REF_ESCAPES':
+      '“{from}” refers to “{ref}”, which climbs out of the picked folder or archive with “..”. It was not read: types defined there are missing from the example requests.',
+    'wsdlSource.WSDL_REF_ABSOLUTE':
+      '“{from}” refers to “{ref}”, an absolute path. Only paths relative to the WSDL are read: types defined there are missing from the example requests.',
+    'wsdlSource.WSDL_REF_MISSING':
+      '“{from}” refers to “{ref}”, which is not in the picked folder or archive. Types defined there are missing from the example requests.',
+    'wsdlSource.WSDL_REF_SYMLINK':
+      '“{from}” refers to “{ref}”, which goes through a symbolic link. Links are not followed: types defined there are missing from the example requests.',
+    'wsdlSource.WSDL_REF_NOT_FILE':
+      '“{from}” refers to “{ref}”, which is a folder or a special file. Types defined there are missing from the example requests.',
+    'wsdlSource.WSDL_REF_TOO_LARGE':
+      '“{from}” refers to “{ref}”, which is larger than {limitMb} MB. It was not read: types defined there are missing from the example requests.',
+    'wsdlSource.WSDL_REF_NOT_XML':
+      '“{from}” refers to “{ref}”, which is not well-formed XML ({detail}). It was not read: types defined there are missing from the example requests.',
+    'wsdlSource.WSDL_REF_NOT_SCHEMA':
+      '“{from}” refers to “{ref}”, whose root element <{root}> is neither an XML schema nor a WSDL. It was not read.',
+    'wsdlSource.WSDL_REF_REMOTE':
+      '“{from}” refers to the remote address “{ref}”. Remote references in a local WSDL are not followed; import the WSDL from its URL to follow them.',
+    'wsdlSource.WSDL_REF_REDEFINE':
+      '“{from}” redefines “{ref}” (xsd:redefine). The SOAP parser does not read redefined schemas: types defined there are missing from the example requests.',
+    'wsdlSource.WSDL_STANDARD_SCHEMA_UNREACHABLE':
+      'The standard schema “{ref}” could not be downloaded; the WSDL was read without it.',
+    'wsdlSource.WSDL_SYMLINK_SKIPPED': '“{path}” is a symbolic link and was not followed.',
+    'wsdlSource.WSDL_FILE_SKIPPED_TOO_LARGE':
+      '“{path}” looks like a WSDL but is larger than {limitMb} MB. It was not read.',
+    'wsdlSource.WSDL_LINK_NOTE_NO_WORKING_DIRECTORY':
+      'No link to the WSDL file was stored: Project Settings → Working directory is not set. Set it to a folder that holds the WSDL and import again to keep a link that works on every machine.',
+    'wsdlSource.WSDL_LINK_NOTE_INVALID_WORKING_DIRECTORY':
+      'No link to the WSDL file was stored: Project Settings → Working directory is not an absolute folder path.',
+    'wsdlSource.WSDL_LINK_NOTE_OUTSIDE_WORKING_DIRECTORY':
+      'No link to the WSDL file was stored: the WSDL is outside Project Settings → Working directory.',
+    'wsdlSource.WSDL_LINK_NOTE_ZIP_SOURCE':
+      'No link to the WSDL file was stored: it came from a .zip archive. Extract the archive into the Working directory and import from there to keep a link.',
 
     // Settings Modal
     'settings.title': 'Settings',
@@ -3361,6 +3498,15 @@ const translations: Record<Locale, Record<string, string>> = {
     'soap.operation': 'Operation',
     'soap.parsing': 'Parsing...',
     'soap.importWsdl': 'Import WSDL',
+    'soap.wsdlFile.load': 'Load from file',
+    'soap.wsdlFile.loadHint':
+      'Pick a WSDL file or a .zip. XSD files next to the WSDL are read automatically.',
+    'soap.wsdlFile.linked': 'From file: {link}, relative to the Working directory',
+    'soap.wsdlFile.loadRoot': 'Load',
+    'soap.wsdlFile.reload': 'Reload',
+    'soap.wsdlFile.loadedWarningsOne': 'The WSDL was loaded with {count} warning',
+    'soap.wsdlFile.loadedWarnings': 'The WSDL was loaded with {count} warnings',
+    'soap.wsdlFile.loadFailed': 'Could not load the WSDL file',
     'soap.sec.enable': 'Enable WS-Security',
     'soap.sec.username': 'Username',
     'soap.sec.usernamePlaceholder': 'Enter username',
@@ -6272,6 +6418,142 @@ const translations: Record<Locale, Record<string, string>> = {
     'import.postmanFileHint':
       'Koleksiyon, ortam ya da global değişken dosyası (JSON veya YAML) ya da .zip: Postman veri dışa aktarımı, sıkıştırılmış koleksiyon dosyaları veya sıkıştırılmış v3 klasörü.',
     'import.zipFromFileOnly': 'Bu URL bir .zip arşivi döndürüyor. Dosyayı indirip içe aktarın.',
+    'import.wsdlFileHint':
+      "WSDL dosyasının yanındaki XSD dosyaları otomatik okunur. WSDL'i ve şemalarını içeren bir .zip de seçilebilir.",
+    'import.wsdlFolder.label': 'Klasörden içe aktar',
+    'import.wsdlFolder.button': 'Klasör seç',
+    'import.wsdlFolder.hint': 'Klasördeki WSDL ve XSD dosyaları birlikte okunur.',
+    'import.wsdlRoot.title': "Ana WSDL'i seçin",
+    'import.wsdlRoot.hint':
+      '“{name}” içinde başka hiçbir WSDL tarafından içe aktarılmayan birden çok WSDL dosyası var. İçe aktarılacak olanı seçin.',
+    'import.wsdlRoot.serviceCountOne': '{count} servis',
+    'import.wsdlRoot.serviceCount': '{count} servis',
+    'import.wsdlSource.readyFile': 'İçe aktarılmaya hazır dosya:',
+    'import.wsdlSource.readyFolder': 'İçe aktarılmaya hazır klasör:',
+    'import.wsdlSource.readyZip': 'İçe aktarılmaya hazır arşiv:',
+    'import.wsdlSource.mainWsdl': 'Ana WSDL:',
+    'import.wsdlSource.referencedOne': '{count} başvurulan dosya okundu',
+    'import.wsdlSource.referenced': '{count} başvurulan dosya okundu',
+    'import.wsdlSource.linkPreview': 'WSDL yolu çalışma dizinine göre saklanacak: {link}',
+    'import.wsdlSource.notePreview.noWorkingDirectory':
+      "WSDL bağlantısı saklanmayacak: projenin çalışma dizini yok. Her makinede çalışan bir bağlantı için Proje Ayarları → Çalışma dizini'ni WSDL'i içeren bir klasöre ayarlayın.",
+    'import.wsdlSource.notePreview.invalidWorkingDirectory':
+      'WSDL bağlantısı saklanmayacak: Proje Ayarları → Çalışma dizini mutlak bir klasör yolu değil.',
+    'import.wsdlSource.notePreview.outsideWorkingDirectory':
+      'WSDL bağlantısı saklanmayacak: WSDL, Proje Ayarları → Çalışma dizini dışında.',
+    'import.wsdlSource.notePreview.zipSource':
+      'WSDL bağlantısı saklanmayacak: WSDL bir .zip arşivinden geliyor. Bağlantı için arşivi çalışma dizinine çıkarıp oradan içe aktarın.',
+    'import.wsdlSource.warningsOne': '{count} uyarı',
+    'import.wsdlSource.warnings': '{count} uyarı',
+
+    // Local WSDL file / folder / .zip (issue #339): src/shared/wsdl-source.ts codes.
+    // EN must equal main's text (tests/renderer/wsdl-source-codes.test.ts).
+    'wsdlSource.WSDL_NOT_XML': '“{name}” bir XML dosyası değil, dolayısıyla WSDL değil.',
+    'wsdlSource.WSDL_ROOT_ELEMENT':
+      '“{name}” bir WSDL değil: kök öğesi <{root}>, WSDL 1.1 <definitions> değil.',
+    'wsdlSource.WSDL_ROOT_NAMESPACE':
+      '“{name}” bir WSDL değil: kök öğesi <{root}> “{namespace}” ad alanında, WSDL 1.1 ad alanında değil.',
+    'wsdlSource.WSDL_20_UNSUPPORTED':
+      '“{name}” bir WSDL 2.0 belgesi (<{root}>). Yalnızca WSDL 1.1 (<definitions>) içe aktarılabilir.',
+    'wsdlSource.WSDL_NONE_FOUND':
+      '“{name}” içinde WSDL bulunamadı. WSDL, kök öğesi <wsdl:definitions> olan bir XML dosyasıdır; dosya uzantısı önemli değildir.',
+    'wsdlSource.WSDL_PICKED_FOLDER':
+      '“{name}” bir dosya değil, klasör. Klasörü “Klasör seç” ile seçin.',
+    'wsdlSource.WSDL_PICKED_SYMLINK':
+      '“{name}” bir sembolik bağlantı. Gösterdiği dosyayı ya da klasörü seçin.',
+    'wsdlSource.WSDL_PICKED_NOT_FILE': '“{name}” normal bir dosya değil.',
+    'wsdlSource.WSDL_UNREADABLE': '“{name}” okunamadı: {detail}',
+    'wsdlSource.WSDL_TOO_MANY_ENTRIES':
+      "Klasörde {limit} adetten fazla dosya ve klasör var. WSDL'i ve şemalarını içeren klasörü seçin.",
+    'wsdlSource.WSDL_TOO_DEEP': 'Klasör {limit} düzeyden daha derin iç içe (“{path}”).',
+    'wsdlSource.WSDL_TOO_MANY_FILES': 'Kaynakta {limit} adetten fazla XML dosyası var.',
+    'wsdlSource.WSDL_TOO_MANY_BYTES':
+      'XML dosyalarının toplam boyutu {limitMb} MB sınırını aşıyor.',
+    'wsdlSource.WSDL_FILE_TOO_LARGE': '“{path}”, {limitMb} MB sınırından büyük.',
+    'wsdlSource.WSDL_ZIP_TOO_LARGE': '.zip arşivi reddedildi: dosya {limitMb} MB sınırından büyük.',
+    'wsdlSource.WSDL_ZIP_NOT_ZIP': 'Dosya bir .zip arşivi değil.',
+    'wsdlSource.WSDL_ZIP_DAMAGED': 'Dosya okunabilir bir .zip arşivi değil (bozuk ya da eksik).',
+    'wsdlSource.WSDL_ZIP_UNREADABLE': '.zip arşivi okunamadı ({detail}).',
+    'wsdlSource.WSDL_ZIP_TOO_MANY_ENTRIES':
+      '.zip arşivi reddedildi: {limit} adetten fazla girdi içeriyor.',
+    'wsdlSource.WSDL_ZIP_TOO_MANY_BYTES':
+      '.zip arşivi reddedildi: girdilerin açılmış toplam boyutu {limitMb} MB sınırını aşıyor.',
+    'wsdlSource.WSDL_ZIP_ENTRY_NUL':
+      '.zip arşivi reddedildi: “{entry}” girdisi NUL karakteri içeriyor.',
+    'wsdlSource.WSDL_ZIP_ENTRY_BACKSLASH':
+      '.zip arşivi reddedildi: “{entry}” girdisi ters eğik çizgi içeriyor.',
+    'wsdlSource.WSDL_ZIP_ENTRY_ABSOLUTE':
+      '.zip arşivi reddedildi: “{entry}” girdisi mutlak bir yol.',
+    'wsdlSource.WSDL_ZIP_ENTRY_ESCAPES':
+      '.zip arşivi reddedildi: “{entry}” girdisi “..” ile arşivin dışına çıkıyor.',
+    'wsdlSource.WSDL_ZIP_ENTRY_EMPTY_SEGMENT':
+      '.zip arşivi reddedildi: “{entry}” girdisinin yolunda boş ya da “.” bir parça var.',
+    'wsdlSource.WSDL_ZIP_ENTRY_DUPLICATE':
+      '.zip arşivi reddedildi: “{entry}” girdisi iki kez geçiyor.',
+    'wsdlSource.WSDL_ZIP_ENTRY_SYMLINK':
+      '.zip arşivi reddedildi: “{entry}” girdisi bir sembolik bağlantı.',
+    'wsdlSource.WSDL_ZIP_ENTRY_ENCRYPTED':
+      '.zip arşivi reddedildi: “{entry}” girdisi şifreli (parola korumalı arşivler desteklenmiyor).',
+    'wsdlSource.WSDL_ZIP_ENTRY_TOO_LARGE':
+      '.zip arşivi reddedildi: “{entry}” girdisi açıldığında {limitMb} MB sınırından büyük.',
+    'wsdlSource.WSDL_ZIP_ENTRY_BOMB':
+      '.zip arşivi reddedildi: “{entry}” girdisi {ratio} kattan fazla genişliyor (zip bombası olabilir).',
+    'wsdlSource.WSDL_ZIP_ENTRY_INFLATES':
+      '.zip arşivi reddedildi: “{entry}” girdisi açıldığında bildirilen boyutunu aşıyor.',
+    'wsdlSource.WSDL_ZIP_COMPRESSION':
+      '.zip arşivi reddedildi: bir girdi desteklenmeyen bir sıkıştırma yöntemi kullanıyor.',
+    'wsdlSource.WSDL_ZIP_SIZE_MISMATCH':
+      '.zip arşivi reddedildi: bir girdinin boyutu arşivin dizinindeki boyutla uyuşmuyor (bozuk ya da özel hazırlanmış arşiv).',
+    'wsdlSource.WSDL_PARSE_FAILED': '“{path}” ayrıştırılamadı: {detail}',
+    'wsdlSource.WSDL_NO_SERVICES':
+      '“{path}” hiçbir servis tanımlamıyor, içe aktarılacak bir şey yok.',
+    'wsdlSource.WSDL_PICK_EXPIRED': "Seçilen WSDL'in süresi doldu. Yeniden seçin.",
+    'wsdlSource.WSDL_UNKNOWN_ROOT': 'Seçilen WSDL bu seçimin parçası değil. Yeniden seçin.',
+    'wsdlSource.WSDL_ROOT_REQUIRED':
+      'Bu kaynakta birden çok WSDL dosyası var. İçe aktarılacak olanı seçin.',
+    'wsdlSource.WSDL_LINK_NO_WORKING_DIRECTORY':
+      "Bu istek, çalışma dizinindeki “{link}” WSDL'ine bağlı, ancak Proje Ayarları → Çalışma dizini ayarlanmamış.",
+    'wsdlSource.WSDL_LINK_INVALID_WORKING_DIRECTORY':
+      'Proje Ayarları → Çalışma dizini mutlak bir klasör yolu olmalı (şu an “{dir}”).',
+    'wsdlSource.WSDL_LINK_INVALID':
+      'WSDL bağlantısı “{link}”, çalışma dizini içinde göreli bir yol değil.',
+    'wsdlSource.WSDL_LINK_OUTSIDE':
+      'WSDL bağlantısı “{link}”, Proje Ayarları → Çalışma dizini (“{dir}”) dışına çıkıyor.',
+    'wsdlSource.WSDL_LINK_MISSING':
+      'WSDL dosyası “{link}”, Proje Ayarları → Çalışma dizini (“{dir}”) içinde bulunamadı.',
+    'wsdlSource.WSDL_REF_ESCAPES':
+      '“{from}”, “..” ile seçilen klasörün ya da arşivin dışına çıkan “{ref}” dosyasına başvuruyor. Okunmadı: orada tanımlanan tipler örnek isteklerde eksik.',
+    'wsdlSource.WSDL_REF_ABSOLUTE':
+      "“{from}”, mutlak bir yol olan “{ref}” dosyasına başvuruyor. Yalnızca WSDL'e göreli yollar okunur: orada tanımlanan tipler örnek isteklerde eksik.",
+    'wsdlSource.WSDL_REF_MISSING':
+      '“{from}”, seçilen klasörde ya da arşivde bulunmayan “{ref}” dosyasına başvuruyor. Orada tanımlanan tipler örnek isteklerde eksik.',
+    'wsdlSource.WSDL_REF_SYMLINK':
+      '“{from}”, sembolik bağlantı üzerinden giden “{ref}” dosyasına başvuruyor. Bağlantılar izlenmez: orada tanımlanan tipler örnek isteklerde eksik.',
+    'wsdlSource.WSDL_REF_NOT_FILE':
+      '“{from}”, bir klasör ya da özel dosya olan “{ref}” öğesine başvuruyor. Orada tanımlanan tipler örnek isteklerde eksik.',
+    'wsdlSource.WSDL_REF_TOO_LARGE':
+      '“{from}”, {limitMb} MB sınırından büyük olan “{ref}” dosyasına başvuruyor. Okunmadı: orada tanımlanan tipler örnek isteklerde eksik.',
+    'wsdlSource.WSDL_REF_NOT_XML':
+      '“{from}”, iyi biçimlendirilmiş XML olmayan “{ref}” dosyasına başvuruyor ({detail}). Okunmadı: orada tanımlanan tipler örnek isteklerde eksik.',
+    'wsdlSource.WSDL_REF_NOT_SCHEMA':
+      '“{from}”, kök öğesi <{root}> ne XML şeması ne de WSDL olan “{ref}” dosyasına başvuruyor. Okunmadı.',
+    'wsdlSource.WSDL_REF_REMOTE':
+      "“{from}”, uzak adres “{ref}” öğesine başvuruyor. Yerel bir WSDL'deki uzak başvurular izlenmez; bunları izlemek için WSDL'i URL'sinden içe aktarın.",
+    'wsdlSource.WSDL_REF_REDEFINE':
+      '“{from}”, “{ref}” şemasını yeniden tanımlıyor (xsd:redefine). SOAP ayrıştırıcısı yeniden tanımlanan şemaları okumaz: orada tanımlanan tipler örnek isteklerde eksik.',
+    'wsdlSource.WSDL_STANDARD_SCHEMA_UNREACHABLE':
+      'Standart şema “{ref}” indirilemedi; WSDL onsuz okundu.',
+    'wsdlSource.WSDL_SYMLINK_SKIPPED': '“{path}” bir sembolik bağlantı; izlenmedi.',
+    'wsdlSource.WSDL_FILE_SKIPPED_TOO_LARGE':
+      "“{path}” bir WSDL'e benziyor ancak {limitMb} MB sınırından büyük. Okunmadı.",
+    'wsdlSource.WSDL_LINK_NOTE_NO_WORKING_DIRECTORY':
+      "WSDL dosyasına bağlantı kaydedilmedi: Proje Ayarları → Çalışma dizini ayarlanmamış. Her makinede çalışan bir bağlantı için onu WSDL'i içeren bir klasöre ayarlayıp yeniden içe aktarın.",
+    'wsdlSource.WSDL_LINK_NOTE_INVALID_WORKING_DIRECTORY':
+      'WSDL dosyasına bağlantı kaydedilmedi: Proje Ayarları → Çalışma dizini mutlak bir klasör yolu değil.',
+    'wsdlSource.WSDL_LINK_NOTE_OUTSIDE_WORKING_DIRECTORY':
+      'WSDL dosyasına bağlantı kaydedilmedi: WSDL, Proje Ayarları → Çalışma dizini dışında.',
+    'wsdlSource.WSDL_LINK_NOTE_ZIP_SOURCE':
+      'WSDL dosyasına bağlantı kaydedilmedi: bir .zip arşivinden geldi. Bağlantı için arşivi çalışma dizinine çıkarıp oradan içe aktarın.',
 
     // Settings Modal
     'settings.title': 'Ayarlar',
@@ -8441,6 +8723,15 @@ const translations: Record<Locale, Record<string, string>> = {
     'soap.operation': 'Operasyon',
     'soap.parsing': 'Ayrıştırılıyor…',
     'soap.importWsdl': 'WSDL İçe Aktar',
+    'soap.wsdlFile.load': 'Dosyadan yükle',
+    'soap.wsdlFile.loadHint':
+      "Bir WSDL dosyası ya da .zip seçin. WSDL'in yanındaki XSD dosyaları otomatik okunur.",
+    'soap.wsdlFile.linked': 'Dosyadan: {link}, çalışma dizinine göre',
+    'soap.wsdlFile.loadRoot': 'Yükle',
+    'soap.wsdlFile.reload': 'Yeniden yükle',
+    'soap.wsdlFile.loadedWarningsOne': 'WSDL {count} uyarıyla yüklendi',
+    'soap.wsdlFile.loadedWarnings': 'WSDL {count} uyarıyla yüklendi',
+    'soap.wsdlFile.loadFailed': 'WSDL dosyası yüklenemedi',
     'soap.sec.enable': 'WS-Security’yi etkinleştir',
     'soap.sec.username': 'Kullanıcı adı',
     'soap.sec.usernamePlaceholder': 'Kullanıcı adını girin',
