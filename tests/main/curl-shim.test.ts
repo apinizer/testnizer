@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
+import { Cookie } from 'tough-cookie'
 import {
   buildCurlArgs,
+  netscapeCookieFile,
   parseCurlHeaders,
   shouldUseCurlSidecar,
 } from '../../src/main/protocols/curl-shim'
@@ -164,9 +166,22 @@ describe('curl-shim — buildCurlArgs', () => {
     expect(args).not.toContain('Content-Length: 999')
   })
 
-  it('passes cookies via -b', () => {
-    const args = buildCurlArgs({ ...base, cookieHeader: 'sid=xyz; token=abc' })
-    expect(args[args.indexOf('-b') + 1]).toBe('sid=xyz; token=abc')
+  // Issue #333: a literal `-b "a=1"` rides on every redirect hop (other hosts
+  // too) and curl drops it next to a user Cookie header. The jar goes in as a
+  // cookie FILE, which turns curl's cookie engine on.
+  it('passes the jar as a cookie file via -b (cookie engine), never a cookie string', () => {
+    const args = buildCurlArgs({ ...base, cookieFile: '/tmp/x/cookies.txt' })
+    expect(args[args.indexOf('-b') + 1]).toBe('/tmp/x/cookies.txt')
+  })
+
+  it('turns the cookie engine on even without a jar file (-b "")', () => {
+    const args = buildCurlArgs(base)
+    expect(args[args.indexOf('-b') + 1]).toBe('')
+  })
+
+  it('never hands curl a path containing "=" (curl would send it as a cookie)', () => {
+    const args = buildCurlArgs({ ...base, cookieFile: '/tmp/a=b/cookies.txt' })
+    expect(args[args.indexOf('-b') + 1]).toBe('')
   })
 
   it('uses --data-binary @- for raw body mode', () => {
@@ -295,10 +310,60 @@ describe('curl-shim — parseCurlHeaders', () => {
     expect(p.headers['X-Multi']).toBe('second')
   })
 
+  it('reports every leg: status, Location and its own Set-Cookie (issue #333)', () => {
+    const raw =
+      'HTTP/1.1 302 Found\r\nLocation: /two\r\nSet-Cookie: a=1; Path=/\r\n\r\n' +
+      'HTTP/1.1 302 Found\r\nlocation: http://other.test/end\r\nSet-Cookie: b=2\r\n\r\n' +
+      'HTTP/1.1 200 OK\r\nSet-Cookie: c=3\r\n'
+    const p = parseCurlHeaders(raw)
+    expect(p.legs).toEqual([
+      { status: 302, location: '/two', setCookieHeaders: ['a=1; Path=/'] },
+      { status: 302, location: 'http://other.test/end', setCookieHeaders: ['b=2'] },
+      { status: 200, setCookieHeaders: ['c=3'] },
+    ])
+    // The final-leg fields are unchanged.
+    expect(p.setCookieHeaders).toEqual(['c=3'])
+  })
+
   it('accumulates EVERY Set-Cookie header (cookie jar semantics)', () => {
     const raw =
       'HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Path=/\r\nSet-Cookie: b=2; HttpOnly\r\nSet-Cookie: c=3; Secure\r\n'
     const p = parseCurlHeaders(raw)
     expect(p.setCookieHeaders).toEqual(['a=1; Path=/', 'b=2; HttpOnly', 'c=3; Secure'])
+  })
+})
+
+describe('curl-shim — netscapeCookieFile (issue #333)', () => {
+  const cookie = (header: string): Cookie => {
+    const c = Cookie.parse(header)
+    if (!c) throw new Error(`unparseable: ${header}`)
+    return c
+  }
+
+  it('writes host-only, domain, HttpOnly, Secure and expiring cookies in Netscape form', () => {
+    const hostOnly = cookie('sid=abc; Path=/api')
+    hostOnly.domain = 'api.test'
+    hostOnly.hostOnly = true
+    const domain = cookie('d=1; Domain=example.test; Path=/; HttpOnly; Secure')
+    domain.domain = 'example.test'
+    domain.hostOnly = false
+    const persistent = cookie('p=2; Path=/; Expires=Wed, 01 Jan 2100 00:00:00 GMT')
+    persistent.domain = 'api.test'
+    persistent.hostOnly = true
+    expect(netscapeCookieFile([hostOnly, domain, persistent]).split('\n')).toEqual([
+      'api.test\tFALSE\t/api\tFALSE\t0\tsid\tabc',
+      '#HttpOnly_.example.test\tTRUE\t/\tTRUE\t0\td\t1',
+      `api.test\tFALSE\t/\tFALSE\t${Date.UTC(2100, 0, 1) / 1000}\tp\t2`,
+      '',
+    ])
+  })
+
+  it('leaves out expired cookies and fields that would break the line', () => {
+    const expired = cookie('old=1; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT')
+    expired.domain = 'api.test'
+    const tab = cookie('t=1; Path=/')
+    tab.domain = 'api.test'
+    tab.value = 'a\tb'
+    expect(netscapeCookieFile([expired, tab])).toBe('')
   })
 })
