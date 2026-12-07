@@ -366,17 +366,46 @@ function jarCookieHeaderSync(url: string, projectId: string | null | undefined):
   }
 }
 
+/** `scheme://host[:port]` of `url`; undefined when it does not parse. */
+function originOf(url: string): string | undefined {
+  try {
+    return new URL(url).origin
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * One request's redirect cookie state (issue #333), kept by the hook across
+ * every hop of the chain.
+ */
+interface RedirectCookieState {
+  /**
+   * The origin the user's own Cookie header was typed for, while it may still
+   * ride; cleared for good the first time a hop leaves it.
+   */
+  userOrigin?: string
+}
+
 /**
  * axios `beforeRedirect`: store the hop's Set-Cookie, then rebuild the next
  * hop's Cookie header = the user's own Cookie value + the jar's cookies for the
- * next URL (tough-cookie domain / path / Secure matching). follow-redirects has
- * already dropped the Cookie header when the hop leaves the host (or goes
- * https → http); then the user's value stays dropped and only the jar's
- * cookies for the new host go out.
+ * next URL (tough-cookie domain / path / Secure matching).
+ *
+ * The user's value goes ONLY to hops on the first request's origin (scheme +
+ * host + port, so an https → http downgrade leaves it too), and once a hop
+ * has left that origin it never goes again — not even when the chain comes
+ * back (A → B → A: B chose that return). Kept as explicit state, NOT read
+ * from whether follow-redirects left a Cookie header on the options: after a
+ * cross-host hop the header holds the new host's jar cookies, and reading it
+ * as "the user's cookie may ride" sent host A's cookie to host B on B's next
+ * hop (review 345-1). curl ≥ 7.83 compares each hop with the first host and
+ * re-sends on A → B → A — the one case the sidecar differs.
  */
 function redirectCookieHook(
   projectId: string | null | undefined,
   userCookie: string | undefined,
+  state: RedirectCookieState,
 ): (
   options: Record<string, unknown>,
   responseDetails: { headers?: Record<string, string | string[] | undefined> },
@@ -384,14 +413,20 @@ function redirectCookieHook(
 ) => void {
   return (options, responseDetails, requestDetails) => {
     storeHopCookiesSync(requestDetails.url, responseDetails.headers?.['set-cookie'], projectId)
-    const nextUrl = options.href
-    if (typeof nextUrl !== 'string') return
     const headers = (options.headers ?? {}) as Record<string, unknown>
     options.headers = headers
-    const key = Object.keys(headers).find((k) => k.toLowerCase() === 'cookie')
-    // Still present = follow-redirects kept it for this hop, so the user's value may ride.
-    const user = key !== undefined ? userCookie : undefined
-    if (key !== undefined) delete headers[key]
+    // Whatever follow-redirects kept or dropped, the Cookie header is rebuilt here.
+    let key: string | undefined
+    for (const k of Object.keys(headers)) {
+      if (k.toLowerCase() !== 'cookie') continue
+      key ??= k
+      delete headers[k]
+    }
+    const nextUrl = options.href
+    const nextOrigin = typeof nextUrl === 'string' ? originOf(nextUrl) : undefined
+    if (nextOrigin === undefined || nextOrigin !== state.userOrigin) state.userOrigin = undefined
+    if (typeof nextUrl !== 'string') return
+    const user = state.userOrigin !== undefined ? userCookie : undefined
     const value = [user, jarCookieHeaderSync(nextUrl, projectId)].filter(Boolean).join('; ')
     if (value) headers[key ?? 'Cookie'] = value
   }
@@ -1274,6 +1309,9 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
     // dropping the user's cookie from the wire (issue #204).
     const userCookieKey = findHeaderKey(headers, 'Cookie')
     const userCookie = userCookieKey ? headers[userCookieKey] : undefined
+    const redirectState: RedirectCookieState = {
+      userOrigin: userCookie ? originOf(options.url) : undefined,
+    }
     const jarCookies = await getJarCookieHeader(options.url, options.projectId)
     if (jarCookies) {
       const cookieKey = userCookieKey ?? 'Cookie'
@@ -1295,7 +1333,7 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
       // disables following so the raw 3xx is returned (issues #25, #26).
       maxRedirects: options.followRedirects === false ? 0 : (options.maxRedirects ?? 5),
       // Each hop's Set-Cookie into the jar, the jar's cookies onto the next hop (issue #333).
-      beforeRedirect: redirectCookieHook(options.projectId, userCookie),
+      beforeRedirect: redirectCookieHook(options.projectId, userCookie, redirectState),
       validateStatus: () => true, // Accept all status codes
       // Fetch raw bytes so binary payloads (images / PDFs / octet-stream)
       // survive instead of being mangled by UTF-8 text decoding (issue #25).
