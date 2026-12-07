@@ -87,7 +87,6 @@ const SOAP_PW = 'CANARY-WSSE-pw-588a9c43-732c'
 // a neutral element.
 vi.mock('../../../src/main/protocols/soap.engine', () => ({
   parseWsdl: vi.fn(),
-  parseWsdlFromContent: vi.fn(),
   generateEnvelope: vi.fn(),
   executeSoap: vi.fn(async () => ({
     status: 200,

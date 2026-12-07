@@ -158,7 +158,6 @@ exports[`preload under the renderer sandbox (issue #294) > window.api surface is
   "importExport.importWsdl (function)",
   "importExport.inspectWsdlRoot (function)",
   "importExport.openFile (function)",
-  "importExport.parseWsdlFileForImport (function)",
   "importExport.parseWsdlForImport (function)",
   "importExport.pickPostmanFolder (function)",
   "importExport.pickWsdlSource (function)",

@@ -2,7 +2,7 @@ import { ipcMain, dialog } from 'electron'
 import { closeSync, openSync, readFileSync, readSync, statSync } from 'fs'
 import { randomUUID } from 'crypto'
 import { getDb } from '../db/database'
-import { parseWsdl, parseWsdlFromContent, type WsdlParseResult } from '../protocols/soap.engine'
+import { parseWsdl, type WsdlParseResult } from '../protocols/soap.engine'
 import { loadProto, type GrpcServiceDescription } from '../protocols/grpc.engine'
 import { ensureDefaultExtension, saveFileFiltersFor } from '../lib/save-file-filters'
 import { assertNotFolder, openFileDialogOptions } from '../lib/open-dialog'
@@ -64,7 +64,6 @@ import {
   openApiServersProblem,
 } from '../../shared/openapi-detect'
 import { boundedJson, dereferenceLocalRefs, newJsonBudget } from '../import/openapi-refs'
-import { withoutExternalWsdlRefs, wsdlRefsWarning } from '../import/wsdl-refs'
 import {
   chooseWsdlRoot,
   peekWsdlSource,
@@ -799,18 +798,6 @@ export function registerImportExportHandlers(): void {
     }
   })
 
-  ipcMain.handle('import:wsdl:parseFile', async (_event, content: string) => {
-    try {
-      const result = await parseOwnWsdlContent(content)
-      if (!result.services?.length) {
-        return { success: false, error: 'No services found in this WSDL file.' }
-      }
-      return { success: true, data: result }
-    } catch (e) {
-      return { success: false, error: importErrorText(e) }
-    }
-  })
-
   // ─── WSDL from the local file system (issue #339) ────────
   // Main shows the dialog, reads the file / folder / .zip, resolves the
   // references inside it and parses every root WSDL NOW (errors show before
@@ -848,7 +835,8 @@ export function registerImportExportHandlers(): void {
 
   // ─── WSDL Import (create folder + endpoints) ─────────────
   // `handle` + `rootId`: a local source picked through `import:wsdl:pick`
-  // (the handle is consumed). Otherwise the URL flow, unchanged.
+  // (the handle is consumed). Otherwise the URL flow, unchanged. A WSDL's
+  // text never comes from the renderer any more (issue #339).
   ipcMain.handle(
     'import:wsdl',
     async (
@@ -859,7 +847,6 @@ export function registerImportExportHandlers(): void {
         createNewFolder?: boolean
         newFolderName?: string
         wsdlUrl?: string
-        wsdlContent?: string
         parsedWsdl?: WsdlParseResult
         handle?: string
         rootId?: string
@@ -4791,13 +4778,6 @@ export async function importProto(payload: {
 
 type ParsedWsdl = WsdlParseResult & { warnings?: string[] }
 
-/** The preview's parse and the import's: a file's references to elsewhere are not followed. */
-async function parseOwnWsdlContent(raw: string): Promise<ParsedWsdl> {
-  const { content, removed } = withoutExternalWsdlRefs(raw)
-  const parsed: ParsedWsdl = await parseWsdlFromContent(content)
-  return removed > 0 ? { ...parsed, warnings: [wsdlRefsWarning(removed)] } : parsed
-}
-
 /** A picked local WSDL (issue #339): the parsed root, its link and its coded warnings. */
 async function pickedWsdlForImport(payload: {
   projectId: string
@@ -4830,7 +4810,6 @@ async function importWsdl(payload: {
   createNewFolder?: boolean
   newFolderName?: string
   wsdlUrl?: string
-  wsdlContent?: string
   parsedWsdl?: WsdlParseResult
   handle?: string
   rootId?: string
@@ -4856,10 +4835,8 @@ async function importWsdl(payload: {
     parsed = payload.parsedWsdl
   } else if (payload.wsdlUrl) {
     parsed = await parseWsdl(payload.wsdlUrl)
-  } else if (payload.wsdlContent) {
-    parsed = await parseOwnWsdlContent(payload.wsdlContent)
   } else {
-    return { success: false, error: 'No WSDL URL or content provided' }
+    return { success: false, error: 'No WSDL URL or local source provided' }
   }
 
   if (!parsed.services || parsed.services.length === 0) {

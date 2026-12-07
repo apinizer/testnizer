@@ -15,6 +15,8 @@ import { recordStoredAuth } from './stored-auth-credentials'
 import { useSoapStore } from '../stores/soap.store'
 import { isManualSoapMeta } from '../../shared/soap-transport'
 import { soapRowMeta } from '../../shared/soap-meta'
+import { isWsdlLinkNote } from '../../shared/wsdl-source'
+import { reloadSoapWsdlLink } from './soap-wsdl-file'
 import { useWebSocketStore } from '../stores/websocket.store'
 import { useSseStore } from '../stores/sse.store'
 import { useSocketIOStore } from '../stores/socketio.store'
@@ -116,6 +118,10 @@ export function snapshotProtocol(tab: Tab): ProtocolSnapshot {
         soap: soapRowMeta({
           mode: soap.mode,
           wsdlUrl: soap.wsdlUrl,
+          // A WSDL loaded from disk (issue #339): its Working-directory link
+          // or why it has none — so a reopened request reloads its operations.
+          wsdlFile: soap.wsdlFile,
+          wsdlFileNote: soap.wsdlFileNote,
           selectedService: soap.selectedService,
           selectedPort: soap.selectedPort,
           selectedOperation: soap.selectedOperation,
@@ -525,11 +531,14 @@ function applyProtocolMetadata(protocol: string, metadata: unknown): void {
       return
     }
 
+    const wsdlFile = str(s.wsdlFile)
     soap.loadFromEndpoint({
       url: endpointUrl,
       body: { type: 'xml', content: rawXml },
       soap: {
         wsdlUrl,
+        wsdlFile: wsdlFile || null,
+        wsdlFileNote: isWsdlLinkNote(s.wsdlFileNote) ? s.wsdlFileNote : null,
         // snapshotProtocol writes `selectedService/Port/Operation`;
         // SoapEndpointMeta wants `serviceName/portName/operationName`.
         // Accept both shapes so older rows still load.
@@ -553,6 +562,9 @@ function applyProtocolMetadata(protocol: string, metadata: unknown): void {
     soap.setMode('wsdl')
     restoreWsSecurity(s.wsSecurity)
     restoreManualFields()
+    // Opened from a file link and no URL (issue #339): reload every operation
+    // of that WSDL once, now — the row only stores the selected one.
+    if (wsdlFile && !wsdlUrl?.trim()) void reloadSoapWsdlLink()
     return
   }
 

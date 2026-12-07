@@ -520,8 +520,7 @@ export function isStandardSchemaUrl(location: string): boolean {
  *     `http://….invalid/` origin (RFC 2606 — it never resolves), so the
  *     library takes its http path and asks this client for them.
  * A URL the feed does not serve is loaded from the network only on a
- * standard-schema host (the same rule as a WSDL given as text,
- * {@link wsdlContentImportLocation}); anything else fails. A standard schema
+ * standard-schema host ({@link isStandardSchemaUrl}); anything else fails. A standard schema
  * that cannot be downloaded (no network) is read as an empty document and
  * reported through `unreachable`, so an offline machine can still import.
  */
@@ -574,48 +573,6 @@ export async function parseWsdlFromFeed(feed: WsdlFeed): Promise<WsdlParseResult
     },
     { httpClient: { request }, fallbackEndpoint: '' },
   )
-}
-
-/**
- * Text has no address its imports could be relative to, and it may have come from
- * anyone. node-soap follows every `wsdl:import` / `xsd:import` / `xsd:include`:
- * local paths through `fs`, http(s) through its client, so a shared file could read
- * `~/.aws/config` or call a metadata endpoint from this machine. All of them go
- * through this hook; throwing here fails the parse before any read. Only the
- * standard SOAP and XML schemas may load, because real WSDLs need them.
- */
-export function wsdlContentImportLocation(
-  resolved: string,
-  _parent: string,
-  location: string,
-): string {
-  if (isStandardSchemaUrl(resolved)) return resolved
-  throw new Error(
-    `This WSDL imports "${location}". A WSDL given as text or a file cannot load imports: ` +
-      'load it from its URL, or use one with its schemas inline.',
-  )
-}
-
-/**
- * Parse WSDL from raw file content by writing a temp file and parsing it.
- */
-export async function parseWsdlFromContent(content: string): Promise<WsdlParseResult> {
-  const { writeFileSync, unlinkSync } = await import('fs')
-  const { join } = await import('path')
-  const { tmpdir } = await import('os')
-
-  const tmpFile = join(tmpdir(), `testnizer-wsdl-${randomUUID()}.wsdl`)
-  writeFileSync(tmpFile, content, 'utf-8')
-
-  try {
-    return await parseWsdlFrom(tmpFile, { overrideImportLocation: wsdlContentImportLocation })
-  } finally {
-    try {
-      unlinkSync(tmpFile)
-    } catch {
-      // cleanup failure is non-critical
-    }
-  }
 }
 
 // ─── Helpers ────────────────────────────────────────────────

@@ -1,30 +1,32 @@
 /**
- * A WSDL given as text (pasted, or a file the user picked) must not make the app
- * read local files or call out.
+ * How node-soap follows a WSDL's imports, and which remote schemas a local
+ * WSDL may still load.
  *
- * `parseWsdlFromContent` writes the text to a temp file and hands it to node-soap,
- * which follows `wsdl:import` / `xsd:import` / `xsd:include`: local paths through
- * `fs.readFile`, http(s) through its client. So a shared file could point at
- * `/Users/x/.aws/config` or `http://169.254.169.254/...`. These tests use a canary
- * file and a local server that must not be touched.
+ * A WSDL used to reach main as text too (`parseWsdlFromContent`, the Import
+ * modal's file pick): it was written to a temp file and every import element
+ * was refused. Issue #339 removed that entry point — a local WSDL is now read
+ * by main from the file / folder / .zip the user picked, its references
+ * resolved INSIDE that source; its security matrix (absolute paths, `..`,
+ * symlinks, remote hosts, canary reads) is `handlers/wsdl-local-import-339`.
  *
- * A WSDL the user loaded from a URL keeps its relative imports: that is how such
- * services publish their schemas.
+ * Still here: node-soap reads an imported local file (the positive control
+ * the canary checks of that matrix rely on), a WSDL the user loaded from a
+ * URL keeps its relative imports (that is how such services publish their
+ * schemas), and the standard-schema hosts a real WSDL needs.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import fs, { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 
 vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] },
   app: { getPath: () => tmpdir() },
 }))
 
-const { parseWsdl, parseWsdlFromContent, wsdlContentImportLocation } =
-  await import('../../src/main/protocols/soap.engine')
+const { parseWsdl, isStandardSchemaUrl } = await import('../../src/main/protocols/soap.engine')
 
 const XSD = `<?xml version="1.0"?>
 <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:t" elementFormDefault="qualified">
@@ -101,64 +103,6 @@ afterEach(() => {
   readFile.mockRestore()
 })
 
-describe('a WSDL given as text', () => {
-  it('xsd:import of an absolute local path: refused and not read', async () => {
-    const text = wsdl(`<xsd:import namespace="urn:t" schemaLocation="${canary}"/>`)
-    await expect(parseWsdlFromContent(text)).rejects.toThrow(/imports? .*canary\.xsd/i)
-    expect(canaryRead()).toBe(false)
-  })
-
-  it('xsd:include of a path relative to where the temp file lands: refused and not read', async () => {
-    const text = wsdl(`<xsd:include schemaLocation="${basename(dir)}/canary.xsd"/>`)
-    await expect(parseWsdlFromContent(text)).rejects.toThrow(/imports? /i)
-    expect(canaryRead()).toBe(false)
-  })
-
-  it('xsd:import over http: refused and the server is never called', async () => {
-    const text = wsdl(`<xsd:import namespace="urn:t" schemaLocation="${base}/meta/latest.xsd"/>`)
-    await expect(parseWsdlFromContent(text)).rejects.toThrow(/imports? /i)
-    expect(hits).toEqual([])
-  })
-
-  it('wsdl:import: refused and the server is never called', async () => {
-    const text = wsdl('').replace(
-      '<wsdl:types>',
-      `<wsdl:import namespace="urn:x" location="${base}/other.wsdl"/><wsdl:types>`,
-    )
-    await expect(parseWsdlFromContent(text)).rejects.toThrow(/imports? /i)
-    expect(hits).toEqual([])
-  })
-
-  it('the refusal says what to do', async () => {
-    const text = wsdl(`<xsd:import namespace="urn:t" schemaLocation="${base}/x.xsd"/>`)
-    await expect(parseWsdlFromContent(text)).rejects.toThrow(/from its URL/i)
-  })
-
-  it('an import with no location points nowhere, and still parses', async () => {
-    const text = wsdl(
-      '<xsd:import namespace="urn:other"/><xsd:element name="Ping" type="xsd:string"/><xsd:element name="Pong" type="xsd:string"/>',
-    )
-    const parsed = await parseWsdlFromContent(text)
-    expect(parsed.services[0].ports[0].operations.map((o) => o.name)).toEqual(['Echo'])
-  })
-
-  it('self-contained text still parses', async () => {
-    const parsed = await parseWsdlFromContent(wsdl(''))
-    expect(parsed.services[0].ports[0].operations.map((o) => o.name)).toEqual(['Echo'])
-    expect(hits).toEqual([])
-  })
-
-  for (const [name, text] of [
-    ['empty', ''],
-    ['wrong format', '{"not":"xml"}'],
-    ['broken XML', '<?xml version="1.0"?><wsdl:definitions'],
-  ] as const) {
-    it(`${name}: an error, not a crash`, async () => {
-      await expect(parseWsdlFromContent(text)).rejects.toThrow()
-    })
-  }
-})
-
 describe('the canary can see a read', () => {
   it('positive control: node-soap reads an imported file through the spied `fs.readFile`', async () => {
     const local = join(dir, 'local.wsdl')
@@ -177,14 +121,12 @@ describe('a WSDL the user loaded from a URL', () => {
 })
 
 describe('standard schemas a real WSDL needs', () => {
-  const allow = (url: string): string => wsdlContentImportLocation(url, '/tmp/x.wsdl', url)
-
   it.each([
     'http://schemas.xmlsoap.org/soap/encoding/',
     'https://schemas.xmlsoap.org/wsdl/',
     'http://www.w3.org/2001/xml.xsd',
   ])('may load %s', (url) => {
-    expect(allow(url)).toBe(url)
+    expect(isStandardSchemaUrl(url)).toBe(true)
   })
 
   it.each([
@@ -196,15 +138,18 @@ describe('standard schemas a real WSDL needs', () => {
     'types.xsd',
     'http://169.254.169.254/latest/',
   ])('refuses %s', (url) => {
-    expect(() => allow(url)).toThrow(/cannot load imports/)
+    expect(isStandardSchemaUrl(url)).toBe(false)
   })
 
   it('an xsd:import that only names a namespace still parses', async () => {
-    const result = await parseWsdlFromContent(
+    const file = join(dir, 'namespace-only.wsdl')
+    writeFileSync(
+      file,
       wsdl(
         '<xsd:import namespace="http://schemas.xmlsoap.org/soap/encoding/"/><xsd:element name="Ping" type="xsd:string"/><xsd:element name="Pong" type="xsd:string"/>',
       ),
     )
+    const result = await parseWsdl(file)
     expect(JSON.stringify(result)).toContain('Echo')
   })
 })

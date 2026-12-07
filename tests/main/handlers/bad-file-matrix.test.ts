@@ -16,7 +16,12 @@ import type Database from 'better-sqlite3'
 import { setupHandlerHarness, makeElectronMock, seedProject, seedWorkspace } from './helpers'
 
 const harness = setupHandlerHarness()
-const dialogCalls = vi.hoisted(() => ({ count: 0 }))
+/**
+ * `pick`: the file the WSDL row (issue #339) hands to its own `import:wsdl:pick`
+ * dialog. Anything else that opens a picker counts as "bad content opened a
+ * second picker".
+ */
+const dialogCalls = vi.hoisted(() => ({ count: 0, pick: null as string | null }))
 
 vi.mock('electron', () => {
   const base = makeElectronMock()
@@ -24,6 +29,11 @@ vi.mock('electron', () => {
     ...base,
     dialog: {
       showOpenDialog: async () => {
+        if (dialogCalls.pick) {
+          const filePaths = [dialogCalls.pick]
+          dialogCalls.pick = null
+          return { canceled: false, filePaths }
+        }
         dialogCalls.count++
         return { canceled: true, filePaths: [] }
       },
@@ -148,6 +158,7 @@ beforeEach(() => {
   reads.length = 0
   serverHits = 0
   dialogCalls.count = 0
+  dialogCalls.pick = null
 })
 
 // ─── Reading the outcome ────────────────────────────────────────────
@@ -230,6 +241,29 @@ interface Format {
   /** Refers to a file and a URL that must stay untouched. */
   elsewhere: () => string
   send: (text: string) => Promise<unknown>
+}
+
+/**
+ * A WSDL reaches main as a file the user picked (issue #339): the text is
+ * written to a folder of its own (a picked file's folder is the root its
+ * references may reach), main's dialog returns it, and the one-time handle
+ * goes to `import:wsdl` — the Import modal's path.
+ */
+async function sendWsdlFile(text: string): Promise<unknown> {
+  const dir = fs.mkdtempSync(join(work, 'wsdl-'))
+  const file = join(dir, 'service.wsdl')
+  fs.writeFileSync(file, text)
+  dialogCalls.pick = file
+  const picked = (await harness.invoke('import:wsdl:pick', { kind: 'file' })) as {
+    success: boolean
+    data?: { handle: string; roots: Array<{ id: string }> } | null
+  }
+  if (!picked.success || !picked.data) return picked
+  return harness.invoke('import:wsdl', {
+    projectId,
+    handle: picked.data.handle,
+    rootId: picked.data.roots[0]?.id,
+  })
 }
 
 const openApiElsewhere = (): string =>
@@ -471,22 +505,7 @@ const FORMATS: Format[] = [
            <xsd:include schemaLocation="${serverUrl}/x.xsd"/>
          </xsd:schema></types>
        </definitions>`,
-    send: (wsdlContent) => harness.invoke('import:wsdl', { projectId, wsdlContent }),
-  },
-  {
-    name: 'WSDL preview',
-    channel: 'import:wsdl:parseFile',
-    yaml: false,
-    valid: () => fixture('sample.wsdl'),
-    alsoAccepts: ['WSDL'],
-    deep: (d) => `<definitions xmlns="http://schemas.xmlsoap.org/wsdl/">${d}</definitions>`,
-    brokenInside: () => ['<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"><service'],
-    elsewhere: () =>
-      `<definitions xmlns="http://schemas.xmlsoap.org/wsdl/">
-         <import namespace="urn:a" location="${canaryFile}"/>
-         <import namespace="urn:b" location="${serverUrl}/x.wsdl"/>
-       </definitions>`,
-    send: (content) => harness.invoke('import:wsdl:parseFile', content),
+    send: sendWsdlFile,
   },
   {
     name: 'proto',
@@ -987,7 +1006,7 @@ describe.each(FORMATS.map((f) => [f.name, f] as const))('%s', (_name, format) =>
     const wrote = Object.entries(counts).some(
       ([t, n]) => !['workspaces', 'projects', 'settings', 'mock_servers'].includes(t) && n > 0,
     )
-    if (format.channel !== 'import:wsdl:parseFile') expect(wrote).toBe(true)
+    expect(wrote).toBe(true)
   })
 
   it.each(GENERIC_BAD)('%s', async (_label, text) => {

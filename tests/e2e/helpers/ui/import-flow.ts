@@ -3,6 +3,7 @@ import path from 'node:path'
 import { expect, type Page } from '@playwright/test'
 import { pressModShortcut } from './keyboard'
 import { getActiveProjectId } from './assert-ipc'
+import { localHttpBin } from '../test-servers'
 
 const FIXTURES = path.resolve(__dirname, '../../../fixtures/import-export')
 
@@ -40,8 +41,11 @@ export async function importFixtureViaIpc(
 ): Promise<void> {
   const content = readFixture(fixtureFile)
   const projectId = await getActiveProjectId(page)
+  // A WSDL's text no longer reaches main from the renderer (issue #339): the
+  // echo server serves the fixture and main parses it from that URL.
+  const wsdlUrl = format === 'wsdl' ? `${localHttpBin()}/fixtures/${fixtureFile}` : ''
   await page.evaluate(
-    async ({ format, content, folderName, projectId, fixtureFile }) => {
+    async ({ format, content, folderName, projectId, fixtureFile, wsdlUrl }) => {
       const w = window as Window & {
         api?: {
           folder?: {
@@ -76,7 +80,7 @@ export async function importFixtureViaIpc(
           projectId,
           targetFolderId: folderId,
           createNewFolder: false,
-          wsdlContent: content,
+          wsdlUrl,
         })) as typeof importResult
       } else if (format === 'openapi') {
         importResult = (await w.api?.importExport?.importOpenApi({
@@ -111,7 +115,7 @@ export async function importFixtureViaIpc(
         throw new Error(inner?.error ?? importResult?.error ?? `${format} import failed`)
       }
     },
-    { format, content, folderName, projectId, fixtureFile },
+    { format, content, folderName, projectId, fixtureFile, wsdlUrl },
   )
   await refreshWorkspaceTree(page)
 }

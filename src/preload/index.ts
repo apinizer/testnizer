@@ -330,8 +330,6 @@ const api = {
       ipcRenderer.invoke('import:proto', payload),
     parseWsdlForImport: (url: string): Promise<unknown> =>
       ipcRenderer.invoke('import:wsdl:parse', url),
-    parseWsdlFileForImport: (content: string): Promise<unknown> =>
-      ipcRenderer.invoke('import:wsdl:parseFile', content),
     pickWsdlSource: (request: unknown): Promise<unknown> =>
       ipcRenderer.invoke('import:wsdl:pick', request),
     inspectWsdlRoot: (request: unknown): Promise<unknown> =>

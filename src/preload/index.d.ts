@@ -720,7 +720,6 @@ interface ImportExportApi {
     createNewFolder?: boolean
     newFolderName?: string
     wsdlUrl?: string
-    wsdlContent?: string
     parsedWsdl?: WsdlParseResult
     handle?: string
     rootId?: string
@@ -746,7 +745,6 @@ interface ImportExportApi {
     folderId?: string | null
   }): Promise<IpcResult<ImportResult>>
   parseWsdlForImport(url: string): Promise<IpcResult<WsdlParseResult>>
-  parseWsdlFileForImport(content: string): Promise<IpcResult<WsdlParseResult>>
   /**
    * WSDL from the local file system (issue #339): main shows the dialog — a
    * file (WSDL files / All Files filters; a .zip is read by its bytes) or a
