@@ -13,6 +13,7 @@ import {
   readRequestSettingsJson,
   requestFollowRedirects,
 } from '../../shared/request-settings'
+import { normalizeAuthConfig } from '../../shared/auth-config'
 import { orderSuiteFolders, orderSuiteItems } from '../../shared/suite-order'
 import { orderTreeLevel, orderTreeRequests } from '../../shared/tree-order'
 import { chooseGraphqlOperation } from '../../shared/graphql-row'
@@ -109,6 +110,11 @@ import {
   writeInsomniaBaseEnvironment,
   writeInsomniaSubEnvironment,
 } from '../import/insomnia-environment'
+import {
+  convertInsomniaStrings,
+  convertInsomniaText,
+  insomniaTemplateNote,
+} from '../import/insomnia-templates'
 import {
   assertionsToXApinizer,
   bodyTypeToApinizerRowType,
@@ -208,7 +214,8 @@ interface OpenApiRoundtripMeta {
 }
 
 interface OpenApiSecurityScheme {
-  type: 'http' | 'apiKey' | 'oauth2' | 'openIdConnect'
+  /** `basic` is Swagger 2.0's (`securityDefinitions`); OpenAPI 3 says `http` + `scheme`. */
+  type: 'http' | 'basic' | 'apiKey' | 'oauth2' | 'openIdConnect'
   scheme?: string // for type:'http' — 'basic', 'bearer'
   bearerFormat?: string
   in?: 'header' | 'query' | 'cookie' // for type:'apiKey'
@@ -858,10 +865,14 @@ export function registerImportExportHandlers(): void {
  * Map OpenAPI / Swagger security requirements to the app's AuthConfig shape.
  * Picks the FIRST scheme listed (OpenAPI's `security[]` is an OR-list, so
  * any one works; user can switch later in the UI).
+ *
+ * A scheme the API Key auth cannot send (a key in a cookie) imports as no auth
+ * and is put in `notCarried` — one report line per scheme, keyed by its name.
  */
 function mapOpenApiSecurityToAuth(
   securityRef: Array<Record<string, string[]>> | undefined,
   schemes: Record<string, OpenApiSecurityScheme> | undefined,
+  notCarried: Map<string, string>,
 ): Record<string, unknown> {
   if (!Array.isArray(securityRef) || !isRecord(schemes)) {
     return { type: 'none' }
@@ -882,11 +893,25 @@ function mapOpenApiSecurityToAuth(
       return { type: 'basic', basic: { username: '', password: '' } }
     }
   }
+  if (scheme.type === 'basic') {
+    return { type: 'basic', basic: { username: '', password: '' } }
+  }
   if (scheme.type === 'apiKey') {
+    if (scheme.in === 'cookie') {
+      notCarried.set(
+        schemeName,
+        `Security scheme "${schemeName}": the API key "${textOf(scheme.name)}" goes in a cookie, ` +
+          'which API Key auth cannot send. Requests that use it were imported without auth; ' +
+          'add the cookie as a Cookie header.',
+      )
+      return { type: 'none' }
+    }
+    // The app's type is 'api-key' (`AuthType`); 1.6.0 wrote 'apiKey' here,
+    // which no reader knew, so the key was lost (issue #336).
     return {
-      type: 'apiKey',
+      type: 'api-key',
       apiKey: {
-        key: scheme.name ?? '',
+        key: textOf(scheme.name),
         value: '',
         in: scheme.in === 'query' ? 'query' : 'header',
       },
@@ -982,6 +1007,8 @@ async function importOpenApi(
   sourceUrl?: string,
 ): Promise<ImportResult> {
   const warnings: string[] = []
+  // Security schemes the app's auth cannot carry, one line each (issue #336).
+  const authNotCarried = new Map<string, string>()
   let parsed: unknown
   try {
     parsed = parseJsonOrYamlBounded(content, 'OpenAPI document')
@@ -1218,7 +1245,7 @@ async function importOpenApi(
         // pointing into components.securitySchemes / Swagger securityDefinitions.
         const securityRef = operation.security ?? doc.security
         const schemes = doc.components?.securitySchemes ?? doc.securityDefinitions
-        const auth = mapOpenApiSecurityToAuth(securityRef, schemes)
+        const auth = mapOpenApiSecurityToAuth(securityRef, schemes, authNotCarried)
         // Capture the scheme names that were actually referenced — exporter
         // uses these to round-trip the operation-level `security[]` block and
         // rebuild `components.securitySchemes` with the original names.
@@ -1319,6 +1346,7 @@ async function importOpenApi(
     }
   })()
 
+  warnings.push(...authNotCarried.values())
   if (endpointCount === 0) {
     warnings.push('No endpoints found in the document')
   }
@@ -1350,16 +1378,16 @@ function slugifyOperationId(name: string, method: string, path: string): string 
  * Returns null when the auth type isn't expressible in OpenAPI 3.0.3.
  */
 function authToOpenApiScheme(
-  auth: { type?: string; apiKey?: { key?: string; in?: string } } | undefined,
+  stored: { type?: string; apiKey?: { key?: string; in?: string } } | undefined,
 ): { name: string; scheme: OpenApiSecurityScheme } | null {
+  // 'apiKey' rows from a 1.6.0 OpenAPI import read as 'api-key' (issue #336).
+  const auth = normalizeAuthConfig(stored)
   if (!auth || !auth.type || auth.type === 'none') return null
   switch (auth.type) {
     case 'bearer':
       return { name: 'bearerAuth', scheme: { type: 'http', scheme: 'bearer' } }
     case 'basic':
       return { name: 'basicAuth', scheme: { type: 'http', scheme: 'basic' } }
-    // Importer emits 'apiKey'; renderer also has 'api-key' — handle both.
-    case 'apiKey':
     case 'api-key':
       return {
         name: 'apiKeyAuth',
@@ -1997,7 +2025,9 @@ export function bodyToPostman(body: UiRequestSchema['body']): PostmanBody | unde
   }
 }
 
-function authToPostman(auth: UiRequestSchema['auth']): PostmanAuth | undefined {
+function authToPostman(stored: UiRequestSchema['auth']): PostmanAuth | undefined {
+  // 'apiKey' rows from a 1.6.0 OpenAPI import read as 'api-key' (issue #336).
+  const auth = normalizeAuthConfig(stored)
   if (!auth || !auth.type || auth.type === 'none') return undefined
   const t = auth.type as string
   switch (t) {
@@ -2925,7 +2955,8 @@ export async function withEffectiveCurlAuth(
         ? { testSuiteItemId: request.testSuiteItemId }
         : null
   const inherits = !request.auth || request.auth.type === 'inherit'
-  if (!ref || !inherits) return request
+  // 'apiKey' rows from a 1.6.0 OpenAPI import read as 'api-key' (issue #336).
+  if (!ref || !inherits) return { ...request, auth: normalizeAuthConfig(request.auth) }
   const auth = await resolveStoredRequestAuth(
     ref,
     request.auth as AuthConfigLike | undefined,
@@ -3623,12 +3654,16 @@ function importInsomniaV5Environment(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   )
   let varCount = 0
+  // `{{ _.x }}` in a value → `{{x}}` (issue #337).
+  const kept = new Set<string>()
   for (const [k, v] of Object.entries(doc.data ?? {})) {
     if (!k) continue
-    const stringValue = typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v)
+    const raw = typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v)
+    const stringValue = convertInsomniaText(raw, kept)
     insertVar.run(randomUUID(), envId, k, stringValue, null, 1, 0, stringValue)
     varCount++
   }
+  warnings.push(...insomniaTemplateNote(`Insomnia environment "${envName}"`, kept))
   if (varCount === 0) {
     warnings.push('Insomnia v5 environment had no variables — created an empty environment.')
   }
@@ -3724,7 +3759,14 @@ function importInsomniaV4(
     if (!resource || typeof resource !== 'object') continue
     if (resource._type === 'request_group' && resource._id) {
       const folderId = randomUUID()
-      const folderAuthUi = mapInsomniaAuthToUi(resource.authentication)
+      const folderName = textOf(resource.name) || 'Folder'
+      // `{{ _.x }}` → `{{x}}` (issue #337).
+      const kept = new Set<string>()
+      const folderAuthUi = convertInsomniaStrings(
+        mapInsomniaAuthToUi(resource.authentication),
+        kept,
+      )
+      warnings.push(...insomniaTemplateNote(`"${folderName}"`, kept))
       const folderPre = scriptText(resource.preRequestScript) ?? null
       const folderPost = scriptText(resource.afterResponseScript) ?? null
       db.prepare(
@@ -3734,7 +3776,7 @@ function importInsomniaV4(
         folderId,
         projectId,
         rootFolderId,
-        textOf(resource.name) || 'Folder',
+        folderName,
         folderCount,
         folderAuthUi ? JSON.stringify(folderAuthUi) : null,
         folderPre,
@@ -3759,21 +3801,25 @@ function importInsomniaV4(
   for (const resource of resources) {
     if (!resource || typeof resource !== 'object') continue
     if (resource._type !== 'request') continue
+    // Insomnia `{{ _.x }}` → `{{x}}` in every templated field (issue #337).
+    const kept = new Set<string>()
+    const t = <T>(value: T): T => convertInsomniaStrings(value, kept)
     const method = textOf(resource.method, 'GET').toUpperCase()
-    const url = textOf(resource.url)
+    const url = t(textOf(resource.url))
     const path = extractPath(url)
     const label = textOf(resource.name) || `${method} ${path}`
     const parentFolderId = resource.parentId
       ? (folderMap.get(resource.parentId) ?? rootFolderId)
       : rootFolderId
 
-    const params = insomniaRows(resource.parameters, 'a query parameter', label, warnings)
-    const headers = insomniaRows(resource.headers, 'a header', label, warnings)
-    const body = mapInsomniaBodyToUi(isRecord(resource.body) ? resource.body : undefined)
+    const params = t(insomniaRows(resource.parameters, 'a query parameter', label, warnings))
+    const headers = t(insomniaRows(resource.headers, 'a header', label, warnings))
+    const body = t(mapInsomniaBodyToUi(isRecord(resource.body) ? resource.body : undefined))
     warnings.push(...absoluteFileWarnings(label, body))
-    const auth = mapInsomniaAuthToUi(
-      isRecord(resource.authentication) ? resource.authentication : undefined,
+    const auth = t(
+      mapInsomniaAuthToUi(isRecord(resource.authentication) ? resource.authentication : undefined),
     )
+    warnings.push(...insomniaTemplateNote(`"${label}"`, kept))
 
     const preScript = scriptText(resource.preRequestScript)
     const postScript = scriptText(resource.afterResponseScript)
@@ -3898,7 +3944,11 @@ function importInsomniaV5(
         // collection's "00 Collection Setup"-style preRequest is folder-scoped).
         // We KEEP the down-cascade into child requests below (childAuth) too, so
         // existing per-request 401 fixes don't regress — belt and suspenders.
-        const folderAuthUi = mapInsomniaAuthToUi(item.authentication)
+        const folderName = textOf(item.name, 'Folder')
+        // `{{ _.x }}` → `{{x}}` (issue #337).
+        const kept = new Set<string>()
+        const folderAuthUi = convertInsomniaStrings(mapInsomniaAuthToUi(item.authentication), kept)
+        warnings.push(...insomniaTemplateNote(`"${folderName}"`, kept))
         const folderPre = scriptText(item.scripts?.preRequest) ?? null
         const folderPost = scriptText(item.scripts?.afterResponse) ?? null
         db.prepare(
@@ -3908,7 +3958,7 @@ function importInsomniaV5(
           folderId,
           projectId,
           parentFolderId,
-          textOf(item.name, 'Folder'),
+          folderName,
           folderCount,
           folderAuthUi ? JSON.stringify(folderAuthUi) : null,
           folderPre,
@@ -3923,14 +3973,17 @@ function importInsomniaV5(
         continue
       }
 
+      // Insomnia `{{ _.x }}` → `{{x}}` in every templated field (issue #337).
+      const kept = new Set<string>()
+      const t = <T>(value: T): T => convertInsomniaStrings(value, kept)
       const method = textOf(item.method, 'GET').toUpperCase()
-      const url = textOf(item.url)
+      const url = t(textOf(item.url))
       const path = extractPath(url)
       const label = textOf(item.name) || `${method} ${path}`
 
-      const params = insomniaRows(item.parameters, 'a query parameter', label, warnings)
-      const headers = insomniaRows(item.headers, 'a header', label, warnings)
-      const body = mapInsomniaBodyToUi(isRecord(item.body) ? item.body : undefined)
+      const params = t(insomniaRows(item.parameters, 'a query parameter', label, warnings))
+      const headers = t(insomniaRows(item.headers, 'a header', label, warnings))
+      const body = t(mapInsomniaBodyToUi(isRecord(item.body) ? item.body : undefined))
       warnings.push(...absoluteFileWarnings(label, body))
       // A request with no `authentication` block inherits the nearest ancestor's
       // (folder → collection root). Insomnia exports the common "Bearer
@@ -3939,7 +3992,8 @@ function importInsomniaV5(
       // and the server replied 401 "Empty Key" even though the token variable
       // was populated. An explicit `{type:'none'}` still maps to null (override).
       const effectiveAuth = item.authentication !== undefined ? item.authentication : inheritedAuth
-      const auth = mapInsomniaAuthToUi(effectiveAuth)
+      const auth = t(mapInsomniaAuthToUi(effectiveAuth))
+      warnings.push(...insomniaTemplateNote(`"${label}"`, kept))
 
       const requestSchema: Record<string, unknown> = {
         url: insomniaUrlWithParams(url, params),
@@ -4195,7 +4249,9 @@ function bodyToInsomnia(body: UiRequestSchema['body']): InsomniaBody | undefined
   }
 }
 
-function authToInsomnia(auth: UiRequestSchema['auth']): InsomniaAuth | undefined {
+function authToInsomnia(stored: UiRequestSchema['auth']): InsomniaAuth | undefined {
+  // 'apiKey' rows from a 1.6.0 OpenAPI import read as 'api-key' (issue #336).
+  const auth = normalizeAuthConfig(stored)
   if (!auth || !auth.type || auth.type === 'none') return undefined
   const t = auth.type as string
   switch (t) {

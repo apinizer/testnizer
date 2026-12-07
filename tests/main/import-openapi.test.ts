@@ -1081,3 +1081,111 @@ describe('Edge cases', () => {
     expect(row.name).toBe('GET /anon')
   })
 })
+
+// ─── Issue #336 — API Key security schemes ────────────────────
+
+describe('issue #336 — API Key auth from securitySchemes / securityDefinitions', () => {
+  const ok = { '200': { description: 'OK' } }
+  const authByName = (projectId: string): Record<string, unknown> =>
+    Object.fromEntries(
+      (
+        memDb
+          .prepare('SELECT name, request_schema FROM endpoints WHERE project_id = ?')
+          .all(projectId) as Array<{ name: string; request_schema: string }>
+      ).map((row) => [row.name, JSON.parse(row.request_schema).auth]),
+    )
+
+  it('OpenAPI 3: apiKey in header / query is stored as the app type `api-key`; bearer unchanged', async () => {
+    const projectId = randomUUID()
+    seedProject(projectId)
+    const spec = {
+      openapi: '3.0.0',
+      info: { title: 'httpbin', version: '1' },
+      servers: [{ url: 'https://httpbin.org' }],
+      components: {
+        securitySchemes: {
+          k: { type: 'apiKey', in: 'header', name: 'X-API-Key' },
+          q: { type: 'apiKey', in: 'query', name: 'api_key' },
+          b: { type: 'http', scheme: 'bearer' },
+        },
+      },
+      paths: {
+        '/headers': { get: { summary: 'Headers', security: [{ k: [] }], responses: ok } },
+        '/query': { get: { summary: 'Query', security: [{ q: [] }], responses: ok } },
+        '/bearer': { get: { summary: 'Bearer', security: [{ b: [] }], responses: ok } },
+      },
+    }
+    const r = await importOpenApi(projectId, JSON.stringify(spec))
+    expect(r.success).toBe(true)
+    const auth = authByName(projectId)
+    expect(auth.Headers).toEqual({
+      type: 'api-key',
+      apiKey: { key: 'X-API-Key', value: '', in: 'header' },
+    })
+    expect(auth.Query).toEqual({
+      type: 'api-key',
+      apiKey: { key: 'api_key', value: '', in: 'query' },
+    })
+    expect(auth.Bearer).toEqual({ type: 'bearer', bearer: { token: '' } })
+  })
+
+  it('an apiKey sent in a cookie is reported, not moved to a header', async () => {
+    const projectId = randomUUID()
+    seedProject(projectId)
+    const spec = {
+      openapi: '3.0.0',
+      info: { title: 'c', version: '1' },
+      components: {
+        securitySchemes: { c: { type: 'apiKey', in: 'cookie', name: 'session' } },
+      },
+      security: [{ c: [] }],
+      paths: {
+        '/a': { get: { summary: 'A', responses: ok } },
+        '/b': { get: { summary: 'B', responses: ok } },
+      },
+    }
+    const r = await importOpenApi(projectId, JSON.stringify(spec))
+    expect(r.success).toBe(true)
+    const auth = authByName(projectId)
+    expect(auth.A).toEqual({ type: 'none' })
+    expect(auth.B).toEqual({ type: 'none' })
+    const cookieNotes = (r.data?.warnings ?? []).filter((w) => w.includes('session'))
+    // One line for the scheme, not one per request.
+    expect(cookieNotes).toHaveLength(1)
+    expect(cookieNotes[0]).toMatch(/cookie/i)
+  })
+
+  it('Swagger 2: securityDefinitions apiKey → `api-key`, basic → basic', async () => {
+    const projectId = randomUUID()
+    seedProject(projectId)
+    const spec = {
+      swagger: '2.0',
+      info: { title: 'legacy', version: '1' },
+      host: 'httpbin.org',
+      basePath: '/',
+      schemes: ['https'],
+      securityDefinitions: {
+        k: { type: 'apiKey', in: 'header', name: 'X-API-Key' },
+        q: { type: 'apiKey', in: 'query', name: 'api_key' },
+        basicAuth: { type: 'basic' },
+      },
+      paths: {
+        '/headers': { get: { summary: 'Headers', security: [{ k: [] }], responses: ok } },
+        '/query': { get: { summary: 'Query', security: [{ q: [] }], responses: ok } },
+        '/basic': { get: { summary: 'Basic', security: [{ basicAuth: [] }], responses: ok } },
+      },
+    }
+    const r = await importOpenApi(projectId, JSON.stringify(spec))
+    expect(r.success).toBe(true)
+    const auth = authByName(projectId)
+    expect(auth.Headers).toEqual({
+      type: 'api-key',
+      apiKey: { key: 'X-API-Key', value: '', in: 'header' },
+    })
+    expect(auth.Query).toEqual({
+      type: 'api-key',
+      apiKey: { key: 'api_key', value: '', in: 'query' },
+    })
+    expect(auth.Basic).toEqual({ type: 'basic', basic: { username: '', password: '' } })
+  })
+})

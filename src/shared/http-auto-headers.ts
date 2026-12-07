@@ -32,6 +32,7 @@
  * Pure TS — no Node / DOM / renderer imports, compiled into both bundles.
  */
 import { HISTORY_MASK, isCredentialHeaderName } from './credential-headers'
+import { normalizeAuthConfig } from './auth-config'
 
 export type AutoHeaderSource = 'auth' | 'engine' | 'cookie'
 
@@ -177,10 +178,11 @@ function hostHeaderFor(url: string): string | undefined {
 }
 
 function authRows(
-  auth: AutoHeaderAuth | null | undefined,
+  stored: AutoHeaderAuth | null | undefined,
   user: Record<string, string>,
 ): AutoHeaderRow[] {
-  if (!auth) return []
+  if (!stored) return []
+  const auth = normalizeAuthConfig(stored)
   const userHas = (n: string): boolean => hasHeaderIgnoreCase(user, n)
   // `guarded`: the engine skips this header when the user set Authorization
   // (`hasExplicitHeader`). Digest / NTLM set it on the challenge retry leg

@@ -18,6 +18,7 @@ import {
 } from '../../lib/stored-auth-credentials'
 import { loadStoredAuthFromRow } from '../../lib/withheld-credentials'
 import type { AuthType } from '../../types'
+import { normalizeAuthConfig } from '../../../shared/auth-config'
 
 const AUTH_TYPE_TEST_IDS: Partial<Record<AuthType, string>> = {
   none: 'noAuth',
@@ -98,7 +99,9 @@ function PasswordInput({
 
 export default function AuthTab() {
   const { t } = useTranslation()
-  const auth = useRequestStore((s) => s.auth)
+  // A row from a 1.6.0 OpenAPI import says 'apiKey' (issue #336): shown, and
+  // written back on the first edit, as API Key.
+  const auth = normalizeAuthConfig(useRequestStore((s) => s.auth))
   const setAuth = useRequestStore((s) => s.setAuth)
   const activeTab = useTabsStore((s) => s.tabs.find((t) => t.id === s.activeTabId))
   const isSoap = activeTab?.protocol === 'soap'

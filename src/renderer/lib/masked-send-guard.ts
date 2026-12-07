@@ -11,6 +11,7 @@
  */
 import type { AuthConfig, KeyValuePair, RequestBody } from '../types'
 import { maskedCredentialsGuard } from '../../shared/masked-credentials'
+import { normalizeAuthConfig } from '../../shared/auth-config'
 
 const AUTH_FIELD: Record<string, keyof AuthConfig> = {
   basic: 'basic',
@@ -31,8 +32,9 @@ function activeBody(body: RequestBody | undefined): Record<string, unknown> | un
   return { content: body.content }
 }
 
-function activeAuth(auth: AuthConfig | undefined): Record<string, unknown> | undefined {
-  if (!auth) return undefined
+function activeAuth(stored: AuthConfig | undefined): Record<string, unknown> | undefined {
+  if (!stored) return undefined
+  const auth = normalizeAuthConfig(stored)
   const field = AUTH_FIELD[auth.type]
   return field ? { [field]: auth[field] } : undefined
 }

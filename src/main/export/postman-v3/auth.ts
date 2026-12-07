@@ -6,6 +6,8 @@
  * branch for (AWS Signature, Hawk).
  */
 
+import { normalizeAuthConfig } from '../../../shared/auth-config'
+
 export interface PostmanAttr {
   key: string
   value: string
@@ -32,7 +34,9 @@ const GRANT_TO_POSTMAN: Record<string, string> = {
  * One AuthConfig → Postman parts; null when there is nothing to write (no
  * auth object, or a type Postman has no counterpart for — WS-Security).
  */
-export function authToPostmanParts(auth: unknown): PostmanAuthParts | null {
+export function authToPostmanParts(stored: unknown): PostmanAuthParts | null {
+  // 'apiKey' rows from a 1.6.0 OpenAPI import read as 'api-key' (issue #336).
+  const auth = normalizeAuthConfig(stored)
   if (!isRecord(auth) || typeof auth.type !== 'string') return null
   const sub = (k: string): Record<string, unknown> =>
     isRecord(auth[k]) ? (auth[k] as Record<string, unknown>) : {}
