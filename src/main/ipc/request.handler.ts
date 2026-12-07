@@ -16,7 +16,7 @@ import { decryptSecret } from '../lib/secure-storage'
 import { logRequestResponse } from '../lib/console-logger'
 import { resolveTlsPayload, type TlsPayload } from '../lib/tls-presets'
 import { resolveKeyMaterial } from '../lib/keystore-bridge'
-import { authSecretValues, proxySecretValues } from '../lib/sensitive-scrub'
+import { authSecretValues, cookieSecretValues, proxySecretValues } from '../lib/sensitive-scrub'
 import { applySoapWsSecurityToBody, wsSecuritySecretValues } from '../lib/soap-wsse'
 import type { HistoryConfigured } from '../../shared/history-snapshot'
 import type { CertificateRow } from '../db/certificate.repo'
@@ -399,7 +399,12 @@ export function registerRequestHandlers(): void {
           }
         }
 
-        const result = await executeHttpRequest(options)
+        const { sentCookies, ...result } = await executeHttpRequest(options)
+        // The Cookie values that went out on any hop — a redirect hop's jar
+        // cookie is in no configured header (issue #333, review 345-2). The
+        // live response stays as received; History and the Console scrub
+        // them like the auth secrets. Not part of the IPC reply.
+        const sentSecrets = [...requestSecrets, ...cookieSecretValues(sentCookies)]
 
         // … and the response (or error). Use the actualRequest that was
         // built by the engine so we report exactly what hit the wire.
@@ -417,7 +422,7 @@ export function registerRequestHandlers(): void {
           responseBody: result.body,
           error: result.error ? { message: result.error } : undefined,
           tabId: options._tabId,
-          secrets: requestSecrets,
+          secrets: sentSecrets,
         })
 
         // Auto-save to history
@@ -450,7 +455,7 @@ export function registerRequestHandlers(): void {
               auth: options.auth,
               ...(configured !== undefined ? { configured } : {}),
             }),
-            extra_secrets: requestSecrets,
+            extra_secrets: sentSecrets,
             response_snapshot: JSON.stringify({
               status: result.status,
               statusText: result.statusText,

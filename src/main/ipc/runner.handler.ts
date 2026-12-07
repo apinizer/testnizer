@@ -111,6 +111,7 @@ import { isCredentialHeaderName } from '../lib/credential-headers'
 import { MASKED_VALUE } from '../db/saved-response.repo'
 import {
   authSecretValues,
+  cookieSecretValues,
   proxySecretValues,
   collectCredentialValues,
   maskBodyText,
@@ -1197,7 +1198,11 @@ async function runUserScript(
           error: apiResp.error ? { message: apiResp.error } : undefined,
           tabId: ctx.consoleTag.tabId,
           meta: { ...ctx.consoleTag.meta, via: 'pm.sendRequest' },
-          secrets: [...authSecretValues(sendOptions.auth), ...liveSecretValues(ctx)],
+          secrets: [
+            ...authSecretValues(sendOptions.auth),
+            ...cookieSecretValues(apiResp.sentCookies),
+            ...liveSecretValues(ctx),
+          ],
         })
       }
       return apiResp
@@ -2173,6 +2178,10 @@ async function runEndpointStep(
     if (cancelledOnWire) {
       return recordCancelled(ctx, endpointId, endpoint, requestOptions, phase, iteration)
     }
+    // The Cookie values that went out on any hop of the redirect chain join
+    // this step's secrets — Console, History and the step result (issue #333,
+    // review 345-2): a hop's jar cookie is in no configured header.
+    authSecrets.push(...cookieSecretValues(response.sentCookies))
 
     // Mirror Send: report exactly what hit the wire, from the engine's own
     // `actualRequest`. Uncapped on purpose — the Console keeps a rolling

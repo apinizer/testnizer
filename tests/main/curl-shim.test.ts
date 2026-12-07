@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest'
+import { Cookie } from 'tough-cookie'
 import {
   buildCurlArgs,
+  cookiesSentByCurl,
+  describeCurlExit,
+  netscapeCookieFile,
   parseCurlHeaders,
   shouldUseCurlSidecar,
 } from '../../src/main/protocols/curl-shim'
@@ -164,9 +168,30 @@ describe('curl-shim — buildCurlArgs', () => {
     expect(args).not.toContain('Content-Length: 999')
   })
 
-  it('passes cookies via -b', () => {
-    const args = buildCurlArgs({ ...base, cookieHeader: 'sid=xyz; token=abc' })
-    expect(args[args.indexOf('-b') + 1]).toBe('sid=xyz; token=abc')
+  // Issue #333: a literal `-b "a=1"` rides on every redirect hop (other hosts
+  // too) and curl drops it next to a user Cookie header. The jar goes in as a
+  // cookie FILE, which turns curl's cookie engine on.
+  it('passes the jar as a cookie file via -b (cookie engine), never a cookie string', () => {
+    const args = buildCurlArgs({ ...base, cookieFile: 'cookies.txt' })
+    expect(args[args.indexOf('-b') + 1]).toBe('cookies.txt')
+  })
+
+  it('turns the cookie engine on even without a jar file (-b "")', () => {
+    const args = buildCurlArgs(base)
+    expect(args[args.indexOf('-b') + 1]).toBe('')
+  })
+
+  // Review 345-3: the old guard turned a temp path with "=" into `-b ""` —
+  // the jar was silently off. The sidecar now passes a NAME relative to
+  // curl's working directory (the request's temp dir), so the temp path never
+  // reaches `-b`; a name curl would not read as a file is a loud error, never
+  // a silently empty jar. End-to-end: `http-engine-redirect-cookies-333.test.ts`
+  // "a temp dir with "=" in its path still hands curl the jar".
+  it('refuses a cookie-file argument curl would not read as a file ("=" or "-")', () => {
+    expect(() => buildCurlArgs({ ...base, cookieFile: '/tmp/a=b/cookies.txt' })).toThrow(
+      /must not contain "="/,
+    )
+    expect(() => buildCurlArgs({ ...base, cookieFile: '-' })).toThrow(/must not contain "="/)
   })
 
   it('uses --data-binary @- for raw body mode', () => {
@@ -295,10 +320,169 @@ describe('curl-shim — parseCurlHeaders', () => {
     expect(p.headers['X-Multi']).toBe('second')
   })
 
+  it('reports every leg: status, Location and its own Set-Cookie (issue #333)', () => {
+    const raw =
+      'HTTP/1.1 302 Found\r\nLocation: /two\r\nSet-Cookie: a=1; Path=/\r\n\r\n' +
+      'HTTP/1.1 302 Found\r\nlocation: http://other.test/end\r\nSet-Cookie: b=2\r\n\r\n' +
+      'HTTP/1.1 200 OK\r\nSet-Cookie: c=3\r\n'
+    const p = parseCurlHeaders(raw)
+    expect(p.legs).toEqual([
+      { status: 302, location: '/two', setCookieHeaders: ['a=1; Path=/'] },
+      { status: 302, location: 'http://other.test/end', setCookieHeaders: ['b=2'] },
+      { status: 200, setCookieHeaders: ['c=3'] },
+    ])
+    // The final-leg fields are unchanged.
+    expect(p.setCookieHeaders).toEqual(['c=3'])
+  })
+
   it('accumulates EVERY Set-Cookie header (cookie jar semantics)', () => {
     const raw =
       'HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Path=/\r\nSet-Cookie: b=2; HttpOnly\r\nSet-Cookie: c=3; Secure\r\n'
     const p = parseCurlHeaders(raw)
     expect(p.setCookieHeaders).toEqual(['a=1; Path=/', 'b=2; HttpOnly', 'c=3; Secure'])
+  })
+})
+
+describe('curl-shim — netscapeCookieFile (issue #333)', () => {
+  const cookie = (header: string): Cookie => {
+    const c = Cookie.parse(header)
+    if (!c) throw new Error(`unparseable: ${header}`)
+    return c
+  }
+
+  it('writes host-only, domain, HttpOnly, Secure and expiring cookies in Netscape form', () => {
+    const hostOnly = cookie('sid=abc; Path=/api')
+    hostOnly.domain = 'api.test'
+    hostOnly.hostOnly = true
+    const domain = cookie('d=1; Domain=example.test; Path=/; HttpOnly; Secure')
+    domain.domain = 'example.test'
+    domain.hostOnly = false
+    const persistent = cookie('p=2; Path=/; Expires=Wed, 01 Jan 2100 00:00:00 GMT')
+    persistent.domain = 'api.test'
+    persistent.hostOnly = true
+    expect(netscapeCookieFile([hostOnly, domain, persistent]).split('\n')).toEqual([
+      'api.test\tFALSE\t/api\tFALSE\t0\tsid\tabc',
+      '#HttpOnly_.example.test\tTRUE\t/\tTRUE\t0\td\t1',
+      `api.test\tFALSE\t/\tFALSE\t${Date.UTC(2100, 0, 1) / 1000}\tp\t2`,
+      '',
+    ])
+  })
+
+  it('leaves out expired cookies and fields that would break the line', () => {
+    const expired = cookie('old=1; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT')
+    expired.domain = 'api.test'
+    const tab = cookie('t=1; Path=/')
+    tab.domain = 'api.test'
+    tab.value = 'a\tb'
+    expect(netscapeCookieFile([expired, tab])).toBe('')
+  })
+})
+
+/*
+ * Review 345-2, round 2: what each request sent as Cookie comes from curl's
+ * own `-v` trace, written as the request went out — not from the jar after the
+ * response, by when a cookie may have expired.
+ */
+describe('curl-shim — cookiesSentByCurl', () => {
+  const H1_REDIRECT = [
+    '*   Trying 127.0.0.1:61712...',
+    '> GET /login HTTP/1.1',
+    '> Host: 127.0.0.1:61712',
+    '> Cookie: user=U1',
+    '> ',
+    '< HTTP/1.1 302 Found',
+    '* Added cookie sid="CANARY" for domain 127.0.0.1, path /, expire 1796650990',
+    '< Set-Cookie: sid=CANARY; Path=/',
+    '< ',
+    '> GET /echo HTTP/1.1',
+    '> Host: 127.0.0.1:61712',
+    '> Cookie: sid=CANARY',
+    '> Cookie: user=U1',
+    '> ',
+    '< HTTP/1.1 200 OK',
+  ].join('\r\n')
+
+  it('one entry per request, oldest first; several Cookie lines joined as the server reads them', () => {
+    expect(cookiesSentByCurl(H1_REDIRECT)).toEqual(['user=U1', 'sid=CANARY; user=U1'])
+  })
+
+  it('a request that sent no Cookie is an empty entry (keeps the final request last)', () => {
+    const trace = [
+      '> GET /a HTTP/1.1',
+      '> Cookie: a=1',
+      '>',
+      '> GET /b HTTP/1.1',
+      '> Host: x',
+      '>',
+    ].join('\n')
+    expect(cookiesSentByCurl(trace)).toEqual(['a=1', ''])
+  })
+
+  it('HTTP/2: the header block, not the [HTTP/2] info lines; any header-name case', () => {
+    const trace = [
+      '* [HTTP/2] [1] [cookie: sid=H2]',
+      '> GET / HTTP/2',
+      '> Host: example.test',
+      '> cookie: sid=H2',
+      '> ',
+    ].join('\n')
+    expect(cookiesSentByCurl(trace)).toEqual(['sid=H2'])
+  })
+
+  it('a proxy CONNECT block is the tunnel, not a request', () => {
+    const trace = [
+      '> CONNECT example.test:443 HTTP/1.1',
+      '> Proxy-Authorization: Basic dTpw',
+      '> ',
+      '> GET / HTTP/1.1',
+      '> Cookie: sid=T',
+      '> ',
+    ].join('\n')
+    expect(cookiesSentByCurl(trace)).toEqual(['sid=T'])
+  })
+
+  it('a block the trace cuts off (abort mid-request) still counts', () => {
+    expect(cookiesSentByCurl('> GET / HTTP/1.1\n> Cookie: sid=CUT')).toEqual(['sid=CUT'])
+  })
+
+  it('null when curl reported no request (failed before sending, no trace)', () => {
+    expect(cookiesSentByCurl('')).toBeNull()
+    expect(
+      cookiesSentByCurl(
+        '*   Trying 127.0.0.1:1...\n* Closing connection\ncurl: (7) Failed to connect to 127.0.0.1 port 1',
+      ),
+    ).toBeNull()
+  })
+})
+
+/*
+ * The `-v` trace puts request headers (Authorization, cookies) on stderr. The
+ * error text quotes stderr's last line — it must never be a trace line.
+ */
+describe('curl-shim — describeCurlExit never quotes the -v trace', () => {
+  it("keeps curl's own error line when trace lines follow it or precede it", () => {
+    const stderr = [
+      '*   Trying 127.0.0.1:1...',
+      '* Closing connection',
+      "curl: (7) Failed to connect to 127.0.0.1 port 1 after 0 ms: Couldn't connect to server",
+      '',
+    ].join('\n')
+    expect(describeCurlExit(7, stderr)).toBe(
+      "Connection refused — curl: (7) Failed to connect to 127.0.0.1 port 1 after 0 ms: Couldn't connect to server",
+    )
+  })
+
+  it('an abort mid-request (only trace on stderr): no header, no cookie in the error', () => {
+    const stderr = [
+      '> GET /slow HTTP/1.1',
+      '> Authorization: Basic c2VjcmV0OnBhc3M=',
+      '> Cookie: sid=CANARY-ABORT',
+      '> ',
+      '{ [5 bytes data]',
+      '* Added cookie sid="CANARY-ABORT" for domain x',
+    ].join('\r\n')
+    const text = describeCurlExit(null, stderr)
+    expect(text).not.toMatch(/CANARY-ABORT|c2VjcmV0|Authorization/)
+    expect(text).toBe('curl exited with status null')
   })
 })

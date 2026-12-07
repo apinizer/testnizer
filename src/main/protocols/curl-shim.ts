@@ -28,12 +28,17 @@ import { app } from 'electron'
 import { isProxyBypassed } from '../../shared/proxy-bypass'
 import { proxyCredentials } from '../../shared/request-settings'
 import type { HttpRequestOptions } from './http.engine'
+import type { Cookie } from 'tough-cookie'
 import {
   binaryBodySummary,
   getJarCookieHeader,
+  listJarCookies,
+  originOf,
   readBinaryBody,
   storeResponseCookies,
+  withFinalHopCookie,
 } from './http.engine'
+import { findHeaderKey } from '../../shared/http-auto-headers'
 import {
   classifyTransportError,
   formatConnectionError,
@@ -163,6 +168,8 @@ export interface CurlApiResponse {
     headers: Record<string, string>
     body?: string
   }
+  /** Every Cookie header value sent on any leg — for the scrubbers (see the engine's). */
+  sentCookies?: string[]
   consoleLogs?: CurlConsoleLog[]
 }
 
@@ -234,7 +241,14 @@ export function buildCurlArgs(input: {
   url: string
   method: string
   headers: Record<string, string>
-  cookieHeader?: string
+  /**
+   * Netscape cookie file holding the project jar, NAMED RELATIVE TO CURL'S
+   * WORKING DIRECTORY (`executeViaCurl` runs curl in the request's temp dir);
+   * absent = engine on, no cookies. Never an absolute path: curl reads a `-b`
+   * argument containing "=" as a literal cookie string, so a temp dir like
+   * `/tmp/team=a` would turn the jar into a bogus cookie (review 345-3).
+   */
+  cookieFile?: string
   bodyMode: 'none' | 'stdin' | 'formdata' | 'urlencoded'
   formdataFields?: Array<
     { type: 'text'; name: string; value: string } | { type: 'file'; name: string; filePath: string }
@@ -267,6 +281,10 @@ export function buildCurlArgs(input: {
     input.bodyOutputPath, // dump response body
     '--no-buffer',
     '--no-progress-meter',
+    // The trace on stderr is how the record learns which Cookie each request
+    // REALLY sent (`cookiesSentByCurl`). It holds request headers: it stays in
+    // memory, and `describeCurlExit` never quotes a trace line.
+    '-v',
     '--max-time',
     String(Math.max(1, Math.round(input.timeoutMs / 1000))),
   ]
@@ -365,13 +383,24 @@ export function buildCurlArgs(input: {
 
   // Headers. Curl drops Content-Length if we set body via stdin; let it
   // recompute by NOT forwarding a user-supplied Content-Length when we
-  // pipe a body. Cookies are forwarded via -b which curl merges with -L
-  // redirects correctly.
+  // pipe a body.
   for (const [k, v] of Object.entries(input.headers)) {
     if (k.toLowerCase() === 'content-length' && input.bodyMode !== 'none') continue
     args.push('-H', `${k}: ${v}`)
   }
-  if (input.cookieHeader) args.push('-b', input.cookieHeader)
+  // Cookies go through curl's cookie ENGINE, never `-b "a=1"` (issue #333).
+  // A literal `-b` string is sent on every redirect hop, other hosts included,
+  // and curl drops it entirely next to a user Cookie header. The engine (a
+  // `-b` argument without `=` is a cookie file; "" = engine on, no cookies)
+  // matches domain/path/secure per hop and sends a hop's Set-Cookie on the
+  // next hop. A user Cookie header (-H) stays a separate line, which curl
+  // stops sending when the redirect leaves the host.
+  // A name with "=" (or "-", stdin) would not be read as a file: refused
+  // loudly — silently dropping it would send the request without its session.
+  if (input.cookieFile && (input.cookieFile.includes('=') || input.cookieFile === '-')) {
+    throw new Error(`curl cookie file name must not contain "=" or be "-": ${input.cookieFile}`)
+  }
+  args.push('-b', input.cookieFile ?? '')
 
   // Body
   switch (input.bodyMode) {
@@ -410,11 +439,19 @@ export function buildCurlArgs(input: {
   return args
 }
 
+/** One response in curl's `-D` dump: a redirect hop, a 100 / proxy CONNECT / auth leg, or the final one. */
+export interface CurlLeg {
+  status: number
+  location?: string
+  setCookieHeaders: string[]
+}
+
 /**
  * Parse the headers file curl dumps via `-D`. Curl writes a status line for
  * every leg of the redirect chain, blank lines between them; the FINAL leg
  * is what we want to surface as the response. Returns the parsed headers
- * plus the status line of the final leg.
+ * plus the status line of the final leg, and every leg's status, Location and
+ * Set-Cookie (`legs`, oldest first) so each hop's cookies reach the jar.
  */
 export function parseCurlHeaders(rawDump: string): {
   statusLine: string
@@ -422,6 +459,7 @@ export function parseCurlHeaders(rawDump: string): {
   statusText: string
   headers: Record<string, string>
   setCookieHeaders: string[]
+  legs: CurlLeg[]
 } {
   // Split into legs by blank line. The first non-empty line of each leg is
   // its `HTTP/x y Reason` status line.
@@ -429,6 +467,7 @@ export function parseCurlHeaders(rawDump: string): {
   const legs = normalised.split(/\n\n+/).filter((leg) => leg.trim().length > 0)
   const finalLeg = legs[legs.length - 1] ?? ''
   const lines = finalLeg.split('\n').filter((l) => l.length > 0)
+  const legInfo = legs.map(parseLeg)
 
   let statusLine = ''
   const headers: Record<string, string> = {}
@@ -459,7 +498,157 @@ export function parseCurlHeaders(rawDump: string): {
       statusText = m[2] ?? ''
     }
   }
-  return { statusLine, status, statusText, headers, setCookieHeaders }
+  return { statusLine, status, statusText, headers, setCookieHeaders, legs: legInfo }
+}
+
+function parseLeg(leg: string): CurlLeg {
+  const out: CurlLeg = { status: 0, setCookieHeaders: [] }
+  for (const line of leg.split('\n')) {
+    const status = /^HTTP\/[\d.]+\s+(\d+)/.exec(line)
+    if (status) {
+      out.status = parseInt(status[1], 10)
+      continue
+    }
+    const idx = line.indexOf(':')
+    if (idx <= 0) continue
+    const key = line.slice(0, idx).trim().toLowerCase()
+    const value = line.slice(idx + 1).trim()
+    if (key === 'set-cookie') out.setCookieHeaders.push(value)
+    else if (key === 'location') out.location = value
+  }
+  return out
+}
+
+/**
+ * Store every leg's Set-Cookie against the URL that leg answered. A leg moves
+ * the URL only when it is a followed redirect: a 3xx with Location that is not
+ * the last leg (100 Continue, a proxy CONNECT and an auth challenge are
+ * answered at the same URL).
+ *
+ * Also returns what each leg SENT as Cookie, for the record and the scrubbers
+ * (review 345-2). `sentByCurl` is curl's own report of it (`cookiesSentByCurl`,
+ * fixed as each request went out) and wins whenever curl gave one. Without it
+ * — curl reported no request (failed before sending, a build without verbose
+ * output) — the Cookie is worked out from the jar as it stood before each
+ * leg's own Set-Cookie, plus the user's `-H Cookie` only on legs at the first
+ * request's origin (curl ≥ 7.83, CVE-2022-27776); with no leg at all, the
+ * first request's. That reconstruction runs AFTER curl finished, so a cookie
+ * that expired meanwhile is missing from it (review 345-2, round 2) — which is
+ * why it is only the fallback.
+ */
+async function storeLegCookies(
+  legs: CurlLeg[],
+  startUrl: string,
+  projectId: string | null | undefined,
+  userCookie: string | undefined,
+  sentByCurl: string[] | null,
+): Promise<{ finalUrl: string; sentCookies: string[]; finalCookie: string }> {
+  const startOrigin = originOf(startUrl)
+  const reconstructed: string[] = []
+  const sentTo = async (legUrl: string): Promise<string> => {
+    if (sentByCurl) return ''
+    const user = userCookie && originOf(legUrl) === startOrigin ? userCookie : undefined
+    // curl writes its engine's Cookie line before the custom one: that order.
+    const cookie = [await getJarCookieHeader(legUrl, projectId), user].filter(Boolean).join('; ')
+    if (cookie) reconstructed.push(cookie)
+    return cookie
+  }
+  let legUrl = startUrl
+  let finalCookie = legs.length === 0 ? await sentTo(startUrl) : ''
+  for (let i = 0; i < legs.length; i++) {
+    const leg = legs[i]
+    finalCookie = await sentTo(legUrl)
+    if (leg.setCookieHeaders.length > 0) {
+      await storeResponseCookies(legUrl, { 'set-cookie': leg.setCookieHeaders }, projectId)
+    }
+    if (i < legs.length - 1 && leg.location && leg.status >= 300 && leg.status < 400) {
+      try {
+        legUrl = new URL(leg.location, legUrl).toString()
+      } catch {
+        // An unparseable Location: curl could not have followed it either.
+      }
+    }
+  }
+  if (sentByCurl) {
+    return {
+      finalUrl: legUrl,
+      sentCookies: [...new Set(sentByCurl.filter(Boolean))],
+      finalCookie: sentByCurl[sentByCurl.length - 1] ?? '',
+    }
+  }
+  return { finalUrl: legUrl, sentCookies: [...new Set(reconstructed)], finalCookie }
+}
+
+/**
+ * The Cookie header of every request curl sent, oldest first, from its `-v`
+ * trace on stderr — written by curl as each request went out, so it is what
+ * really went on the wire whatever the jar holds by the time the response
+ * ends (review 345-2, round 2: a cookie that expired before the answer).
+ *
+ * curl's documented `-v` prefixes: '>' = header data curl sent, '<' = header
+ * data received, '*' = info. A request's block opens with its request line and
+ * ends with a bare '>'. Several Cookie lines in one request (the engine's, then
+ * the user's `-H Cookie`) are joined with "; ", as the server reads them. A
+ * proxy CONNECT block is the tunnel, not a request. A block the trace cuts off
+ * (an abort mid-request) still counts. `null` when curl reported no request.
+ */
+export function cookiesSentByCurl(stderr: string): string[] | null {
+  const sent: string[] = []
+  let block: { cookies: string[]; tunnel: boolean } | null = null
+  const close = (): void => {
+    if (block && !block.tunnel) sent.push(block.cookies.join('; '))
+    block = null
+  }
+  for (const raw of stderr.split('\n')) {
+    const line = raw.replace(/\r$/, '')
+    if (line !== '>' && !line.startsWith('> ')) continue
+    const text = line.slice(2).trim()
+    if (!block) {
+      block = { cookies: [], tunnel: /^CONNECT\s/i.test(text) }
+      continue
+    }
+    if (!text) {
+      close()
+      continue
+    }
+    const cookie = /^cookie:\s*(.*)$/i.exec(text)
+    if (cookie && cookie[1]) block.cookies.push(cookie[1])
+  }
+  close()
+  return sent.length > 0 ? sent : null
+}
+
+/**
+ * The project jar as a Netscape cookie file for curl's cookie engine
+ * (docs/HTTP-COOKIES.md: 7 TAB-separated fields, `#HttpOnly_` prefix,
+ * expiry 0 = session). Host-only cookies keep the bare host, domain cookies
+ * get the leading dot + include-subdomains. Expired cookies and any field with
+ * a TAB / line break (it would split the line) are left out.
+ */
+export function netscapeCookieFile(cookies: Cookie[], now = Date.now()): string {
+  const lines: string[] = []
+  for (const c of cookies) {
+    const domain = c.domain ?? ''
+    const path = c.path ?? '/'
+    const expiry = c.expiryTime()
+    if (!domain || !c.key) continue
+    if (typeof expiry === 'number' && expiry <= now) continue
+    if ([domain, path, c.key, c.value].some((f) => /[\t\r\n]/.test(f))) continue
+    const hostOnly = c.hostOnly !== false
+    const fields = [
+      `${c.httpOnly ? '#HttpOnly_' : ''}${hostOnly ? domain : `.${domain}`}`,
+      hostOnly ? 'FALSE' : 'TRUE',
+      path,
+      c.secure ? 'TRUE' : 'FALSE',
+      typeof expiry === 'number' && Number.isFinite(expiry)
+        ? String(Math.floor(expiry / 1000))
+        : '0',
+      c.key,
+      c.value,
+    ]
+    lines.push(fields.join('\t'))
+  }
+  return lines.length > 0 ? `${lines.join('\n')}\n` : ''
 }
 
 interface CurlExecResult {
@@ -471,10 +660,12 @@ interface CurlExecResult {
 function spawnCurl(
   args: string[],
   stdinBody: Buffer | null,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
+  /** curl's working directory — the request's temp dir, where `-b <name>` is read. */
+  cwd: string,
 ): Promise<CurlExecResult> {
   return new Promise((resolve) => {
-    const proc = spawn(getCurlPath(), args, { stdio: ['pipe', 'pipe', 'pipe'] })
+    const proc = spawn(getCurlPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], cwd })
     const stdoutChunks: Buffer[] = []
     const stderrChunks: Buffer[] = []
     proc.stdout.on('data', (chunk: Buffer) => stdoutChunks.push(chunk))
@@ -521,9 +712,21 @@ function spawnCurl(
  * the most common ones with clearer text so users see "Connection refused"
  * rather than "exit 7".
  */
-function describeCurlExit(code: number | null, stderr: string): string {
+/**
+ * A `-v` trace line: '*' info, '>' / '<' header data sent / received, '{' / '}'
+ * body data notes. They carry request headers — credentials, cookies — so the
+ * error text is never taken from one.
+ */
+const CURL_TRACE_LINE = /^[*<>{}](\s|$)/
+
+export function describeCurlExit(code: number | null, stderr: string): string {
   if (code === 0) return ''
-  const tail = stderr.trim().split('\n').pop() ?? ''
+  const tail =
+    stderr
+      .split('\n')
+      .map((l) => l.replace(/\r$/, '').trim())
+      .filter((l) => l && !CURL_TRACE_LINE.test(l))
+      .pop() ?? ''
   const friendly = (msg: string): string => (tail ? `${msg} — ${tail}` : msg)
   switch (code) {
     case 6:
@@ -714,16 +917,26 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
         ? binaryBodySummary(options.body.binaryPath ?? '', stdinBody.length)
         : stdinBody?.toString('utf8')
 
-    // ── Cookies from jar ─────────────────────────────────────
     const proxyBypassed =
       options.proxy?.mode === 'custom' && isProxyBypassed(options.proxy.bypass, url.toString())
-    const jarCookies = await getJarCookieHeader(url.toString(), options.projectId)
 
-    // ── Cert / CA temp files ─────────────────────────────────
-    // mode 0o600 keeps private keys readable only by our process owner —
-    // important on multi-user hosts where /tmp is world-readable. The
-    // wrapping mkdtemp dir gets nuked by the finally block on the way out.
+    // ── Cert / CA / cookie temp files ────────────────────────
+    // mode 0o600 keeps private keys (and the jar's session cookies) readable
+    // only by our process owner — important on multi-user hosts where /tmp is
+    // world-readable. The wrapping mkdtemp dir gets nuked by the finally block
+    // on the way out.
     const CERT_MODE = 0o600
+    // The whole project jar: curl's engine picks the cookies of each hop's
+    // host itself, so a redirect to another known host gets that host's
+    // cookies, and never the first host's (issue #333).
+    // Handed to curl by NAME, curl running in `tempDir`: the temp path itself
+    // may contain "=", which makes curl read `-b` as a cookie string (345-3).
+    const cookieFile = 'cookies.txt'
+    await writeFile(
+      join(tempDir, cookieFile),
+      netscapeCookieFile(await listJarCookies(options.projectId)),
+      { mode: CERT_MODE },
+    )
     let caCertPath: string | undefined
     if (options.certificates?.caCerts?.length) {
       caCertPath = join(tempDir, 'ca.pem')
@@ -754,7 +967,7 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
       url: url.toString(),
       method: options.method,
       headers,
-      cookieHeader: jarCookies || undefined,
+      cookieFile,
       bodyMode,
       formdataFields,
       urlencodedFields,
@@ -788,9 +1001,24 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
     })
 
     // ── Run curl ─────────────────────────────────────────────
-    const { stdout, stderr, exitCode } = await spawnCurl(args, stdinBody, options.signal)
+    const { stdout, stderr, exitCode } = await spawnCurl(args, stdinBody, options.signal, tempDir)
+
+    // What each request sent as Cookie, as curl reported it while sending; the
+    // user's own Cookie header (-H) for the fallback when it reported nothing.
+    const sentByCurl = cookiesSentByCurl(stderr)
+    const userCookieKey = findHeaderKey(headers, 'Cookie')
+    const userCookie = userCookieKey ? headers[userCookieKey] : undefined
 
     if (exitCode !== 0) {
+      // Hops that answered before the failure still set their cookies — as
+      // on the axios path, whose redirect hook stores them as they arrive.
+      const sent = await storeLegCookies(
+        parseCurlHeaders(await readFile(headersDumpPath, 'utf8').catch(() => '')).legs,
+        url.toString(),
+        options.projectId,
+        userCookie,
+        sentByCurl,
+      )
       return {
         requestId,
         protocol: 'http',
@@ -799,9 +1027,10 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
         actualRequest: {
           method: options.method,
           url: url.toString(),
-          headers,
+          headers: withFinalHopCookie(headers, sent.finalCookie),
           body: sentBody,
         },
+        ...(sent.sentCookies.length > 0 ? { sentCookies: sent.sentCookies } : {}),
       }
     }
 
@@ -828,14 +1057,16 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
       rawBody = ''
     }
 
-    // Push response cookies into the jar so subsequent requests inherit them.
-    if (parsed.setCookieHeaders.length > 0) {
-      await storeResponseCookies(
-        url.toString(),
-        { 'set-cookie': parsed.setCookieHeaders },
-        options.projectId,
-      )
-    }
+    // Push every leg's cookies into the jar, each against the URL that set
+    // it, so subsequent requests inherit them (issue #333: only the final
+    // leg's were stored, and against the FIRST url).
+    const sent = await storeLegCookies(
+      parsed.legs,
+      url.toString(),
+      options.projectId,
+      userCookie,
+      sentByCurl,
+    )
 
     const cookies: CurlResponseCookie[] = parsed.setCookieHeaders.map((sc) => {
       const parts = sc.split(';').map((p) => p.trim())
@@ -888,9 +1119,12 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
       actualRequest: {
         method: options.method,
         url: url.toString(),
-        headers,
+        // The Cookie the final leg sent (jar + the user's, by curl's rules) —
+        // curl's engine took the jar from the cookie file, not from `headers`.
+        headers: withFinalHopCookie(headers, sent.finalCookie),
         body: sentBody,
       },
+      ...(sent.sentCookies.length > 0 ? { sentCookies: sent.sentCookies } : {}),
       consoleLogs: [
         {
           level: 'log',

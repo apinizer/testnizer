@@ -2,7 +2,7 @@ import axios, { AxiosRequestConfig, AxiosResponse, AxiosError } from 'axios'
 import { SOCKS_PROXY_UNSUPPORTED, isProxyBypassed, isSocksProxy } from '../../shared/proxy-bypass'
 import { proxyCredentials, type ProxySetting } from '../../shared/request-settings'
 import { NtlmClient } from 'axios-ntlm'
-import { CookieJar } from 'tough-cookie'
+import { CookieJar, type Cookie } from 'tough-cookie'
 import { randomUUID } from 'crypto'
 import { createHash, createHmac, randomBytes } from 'crypto'
 import http from 'http'
@@ -137,6 +137,14 @@ interface ApiResponse {
   errorInfo?: ConnectionErrorInfo
   cookies?: ResponseCookie[]
   actualRequest?: ActualRequestInfo
+  /**
+   * Every Cookie header value that went out, on every hop of the redirect
+   * chain (issue #333): the first hop's (the user's + the jar's) and each
+   * redirect hop's. For the scrubbers only (`cookieSecretValues`): a jar
+   * cookie a hop added is in no configured header. Main-side — the Send
+   * handler drops it from the IPC reply.
+   */
+  sentCookies?: string[]
   /** Populated when the response Content-Type is `text/event-stream`. */
   sseEvents?: SseEventPayload[]
 }
@@ -321,6 +329,144 @@ export async function storeResponseCookies(
       // Ignore malformed cookies
     }
   }
+}
+
+/** Every cookie in the project's jar — the curl sidecar hands them to curl's cookie engine. */
+export async function listJarCookies(projectId?: string | null): Promise<Cookie[]> {
+  try {
+    return await jarFor(projectId).store.getAllCookies()
+  } catch {
+    return []
+  }
+}
+
+// ─── Redirect hops (issue #333) ──────────────────────────────
+//
+// follow-redirects follows the whole chain inside one axios call. Without a
+// hook only the FINAL response's Set-Cookie reached the jar, and the Cookie
+// header built for the first URL rode on every hop — `/cookies/set` → 302 →
+// `/cookies` answered `{}`. The hook runs once per hop, synchronously, right
+// before the next hop is sent (follow-redirects `_processResponse`), so it uses
+// tough-cookie's sync API; the jar's in-memory store is synchronous.
+
+/** Store one hop's Set-Cookie against that hop's own URL. Never throws. */
+function storeHopCookiesSync(
+  url: string,
+  setCookie: string | string[] | undefined,
+  projectId: string | null | undefined,
+): void {
+  if (!setCookie) return
+  const jar = jarFor(projectId)
+  for (const cookie of Array.isArray(setCookie) ? setCookie : [setCookie]) {
+    try {
+      jar.setCookieSync(cookie, url)
+    } catch {
+      // Malformed, or a domain the hop may not set — ignored like the final response's.
+    }
+  }
+}
+
+function jarCookieHeaderSync(url: string, projectId: string | null | undefined): string {
+  try {
+    return jarFor(projectId).getCookieStringSync(url)
+  } catch {
+    return ''
+  }
+}
+
+/** `scheme://host[:port]` of `url`; undefined when it does not parse. */
+export function originOf(url: string): string | undefined {
+  try {
+    return new URL(url).origin
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * One request's redirect cookie state (issue #333), kept by the hook across
+ * every hop of the chain.
+ */
+interface RedirectCookieState {
+  /**
+   * The origin the user's own Cookie header was typed for, while it may still
+   * ride; cleared for good the first time a hop leaves it.
+   */
+  userOrigin?: string
+  /** Every non-empty Cookie header value the hook put on a redirect hop. */
+  hopCookies: string[]
+  /**
+   * The Cookie header of the latest redirect hop ('' = none went out);
+   * undefined while no redirect happened. The record of what the FINAL hop
+   * sent — the configured headers describe the first one only (review 345-2).
+   */
+  lastHopCookie?: string
+}
+
+/**
+ * axios `beforeRedirect`: store the hop's Set-Cookie, then rebuild the next
+ * hop's Cookie header = the user's own Cookie value + the jar's cookies for the
+ * next URL (tough-cookie domain / path / Secure matching).
+ *
+ * The user's value goes ONLY to hops on the first request's origin (scheme +
+ * host + port, so an https → http downgrade leaves it too), and once a hop
+ * has left that origin it never goes again — not even when the chain comes
+ * back (A → B → A: B chose that return). Kept as explicit state, NOT read
+ * from whether follow-redirects left a Cookie header on the options: after a
+ * cross-host hop the header holds the new host's jar cookies, and reading it
+ * as "the user's cookie may ride" sent host A's cookie to host B on B's next
+ * hop (review 345-1). curl ≥ 7.83 compares each hop with the first host and
+ * re-sends on A → B → A — the one case the sidecar differs.
+ */
+function redirectCookieHook(
+  projectId: string | null | undefined,
+  userCookie: string | undefined,
+  state: RedirectCookieState,
+): (
+  options: Record<string, unknown>,
+  responseDetails: { headers?: Record<string, string | string[] | undefined> },
+  requestDetails: { url: string },
+) => void {
+  return (options, responseDetails, requestDetails) => {
+    storeHopCookiesSync(requestDetails.url, responseDetails.headers?.['set-cookie'], projectId)
+    const headers = (options.headers ?? {}) as Record<string, unknown>
+    options.headers = headers
+    // Whatever follow-redirects kept or dropped, the Cookie header is rebuilt here.
+    let key: string | undefined
+    for (const k of Object.keys(headers)) {
+      if (k.toLowerCase() !== 'cookie') continue
+      key ??= k
+      delete headers[k]
+    }
+    const nextUrl = options.href
+    const nextOrigin = typeof nextUrl === 'string' ? originOf(nextUrl) : undefined
+    if (nextOrigin === undefined || nextOrigin !== state.userOrigin) state.userOrigin = undefined
+    state.lastHopCookie = ''
+    if (typeof nextUrl !== 'string') return
+    const user = state.userOrigin !== undefined ? userCookie : undefined
+    const value = [user, jarCookieHeaderSync(nextUrl, projectId)].filter(Boolean).join('; ')
+    if (!value) return
+    headers[key ?? 'Cookie'] = value
+    state.lastHopCookie = value
+    state.hopCookies.push(value)
+  }
+}
+
+/**
+ * The request headers as the final hop sent them: the configured set with its
+ * Cookie replaced by the last redirect hop's (removed when that hop sent
+ * none). `lastHopCookie` undefined = no redirect, the configured set as is.
+ */
+export function withFinalHopCookie(
+  headers: Record<string, string>,
+  lastHopCookie: string | undefined,
+): Record<string, string> {
+  if (lastHopCookie === undefined) return headers
+  const out = { ...headers }
+  const key = findHeaderKey(out, 'Cookie')
+  if (key) delete out[key]
+  if (lastHopCookie) out[key ?? 'Cookie'] = lastHopCookie
+  return out
 }
 
 // ─── Helper: Build auth headers ──────────────────────────────
@@ -1198,9 +1344,15 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
     // ITS key, whatever the case. A second `Cookie` key next to a user
     // `cookie` one made axios' case-insensitive merge keep only the jar value,
     // dropping the user's cookie from the wire (issue #204).
+    const userCookieKey = findHeaderKey(headers, 'Cookie')
+    const userCookie = userCookieKey ? headers[userCookieKey] : undefined
+    const redirectState: RedirectCookieState = {
+      userOrigin: userCookie ? originOf(options.url) : undefined,
+      hopCookies: [],
+    }
     const jarCookies = await getJarCookieHeader(options.url, options.projectId)
     if (jarCookies) {
-      const cookieKey = findHeaderKey(headers, 'Cookie') ?? 'Cookie'
+      const cookieKey = userCookieKey ?? 'Cookie'
       headers[cookieKey] = headers[cookieKey] ? `${headers[cookieKey]}; ${jarCookies}` : jarCookies
     }
 
@@ -1218,6 +1370,8 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
       // Honor the per-request "Max redirects" value; 0 (or follow-off)
       // disables following so the raw 3xx is returned (issues #25, #26).
       maxRedirects: options.followRedirects === false ? 0 : (options.maxRedirects ?? 5),
+      // Each hop's Set-Cookie into the jar, the jar's cookies onto the next hop (issue #333).
+      beforeRedirect: redirectCookieHook(options.projectId, userCookie, redirectState),
       validateStatus: () => true, // Accept all status codes
       // Fetch raw bytes so binary payloads (images / PDFs / octet-stream)
       // survive instead of being mangled by UTF-8 text decoding (issue #25).
@@ -1368,22 +1522,28 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
       }
     }
 
+    // The URL that answered: after redirects, the last hop (follow-redirects
+    // sets `responseUrl`). Its Set-Cookie belongs to THAT host — stored against
+    // the first URL, a cookie from host B became host A's (issue #333).
+    const responseUrl: unknown = response.request?.res?.responseUrl
+    const finalUrl = typeof responseUrl === 'string' && responseUrl ? responseUrl : options.url
+
     // Store cookies from response into jar
     await storeResponseCookies(
-      options.url,
+      finalUrl,
       response.headers as Record<string, string | string[] | undefined>,
       options.projectId,
     )
 
     // Parse cookies for response display
     const cookies = parseSetCookieHeaders(
-      options.url,
+      finalUrl,
       response.headers as Record<string, string | string[] | undefined>,
     )
 
     // Also include cookies already in the jar for this URL
     try {
-      const jarCookieObjs = await jarFor(options.projectId).getCookies(options.url)
+      const jarCookieObjs = await jarFor(options.projectId).getCookies(finalUrl)
       for (const c of jarCookieObjs) {
         const exists = cookies.some((rc) => rc.name === c.key)
         if (!exists) {
@@ -1453,12 +1613,19 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
     } else if (data) {
       actualBody = data.toString()
     }
+    const configuredHeaders = config.headers as Record<string, string>
+    const firstHopCookieKey = findHeaderKey(configuredHeaders, 'Cookie')
     const actualRequest: ActualRequestInfo = {
       method: options.method.toUpperCase(),
-      url: stripUrlCredentials(response.request?.res?.responseUrl ?? options.url),
-      headers: config.headers as Record<string, string>,
+      url: stripUrlCredentials(finalUrl),
+      // After redirects, the Cookie the FINAL hop sent (review 345-2).
+      headers: withFinalHopCookie(configuredHeaders, redirectState.lastHopCookie),
       body: actualBody,
     }
+    const sentCookies = [
+      ...(firstHopCookieKey ? [configuredHeaders[firstHopCookieKey]] : []),
+      ...redirectState.hopCookies,
+    ].filter((v) => typeof v === 'string' && v !== '')
 
     return {
       requestId,
@@ -1479,6 +1646,7 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
       },
       cookies,
       actualRequest,
+      ...(sentCookies.length > 0 ? { sentCookies } : {}),
       sseEvents,
     }
   } catch (err) {
