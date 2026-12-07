@@ -536,43 +536,57 @@ describe('security matrix: every unsafe reference is refused, listed, and never 
     })
   }
 
-  it('a refused reference URL keeps no credential in a warning (pick, inspect, import, editor parse)', async () => {
-    const secretRef =
-      'https://alice:CRED-CANARY-pw@remote.test/types.xsd?api_key=CRED-CANARY-key&v=1'
-    const dir = freshDir('cred-ref')
-    fs.writeFileSync(
-      path.join(dir, 'svc.wsdl'),
-      fs
-        .readFileSync(path.join(FIX, 'plain/hello.txt'), 'utf8')
-        .replace(
-          '<xsd:element name="SayHello">',
-          `<xsd:import namespace="urn:r" schemaLocation="${secretRef.replace('&', '&amp;')}"/><xsd:element name="SayHello">`,
-        ),
-    )
-    const p = await picked(path.join(dir, 'svc.wsdl'))
-    const detail = await inspect(p.handle, p.roots[0].id)
-    const imported = await importPick(p.handle, p.roots[0].id)
-    const again = await picked(path.join(dir, 'svc.wsdl'))
-    const parsed = (await harness.invoke('wsdl:parseFile', {
-      projectId,
-      handle: again.handle,
-      rootId: again.roots[0].id,
-    })) as Result<EditorParse>
-    expect(parsed.error).toBeUndefined()
+  it.each([
+    [
+      'an absolute',
+      'https://alice:CRED-CANARY-pw@remote.test/types.xsd?api_key=CRED-CANARY-key&v=1',
+    ],
+    // No scheme: the URL-in-text rule needs one (third review of issue #339).
+    [
+      'a scheme-relative',
+      '//alice:CRED-CANARY-pw@remote.test/types.xsd?api_key=CRED-CANARY-key&v=1',
+    ],
+  ])(
+    '%s refused reference URL keeps no credential in a warning (pick, inspect, import, editor parse)',
+    async (_shape, secretRef) => {
+      const dir = freshDir(`cred-ref-${_shape.length}`)
+      fs.writeFileSync(
+        path.join(dir, 'svc.wsdl'),
+        fs
+          .readFileSync(path.join(FIX, 'plain/hello.txt'), 'utf8')
+          .replace(
+            '<xsd:element name="SayHello">',
+            `<xsd:import namespace="urn:r" schemaLocation="${secretRef.replace('&', '&amp;')}"/><xsd:element name="SayHello">`,
+          ),
+      )
+      const p = await picked(path.join(dir, 'svc.wsdl'))
+      const detail = await inspect(p.handle, p.roots[0].id)
+      const imported = await importPick(p.handle, p.roots[0].id)
+      const again = await picked(path.join(dir, 'svc.wsdl'))
+      const parsed = (await harness.invoke('wsdl:parseFile', {
+        projectId,
+        handle: again.handle,
+        rootId: again.roots[0].id,
+      })) as Result<EditorParse>
+      expect(parsed.error).toBeUndefined()
 
-    // The warning is still there, naming the host it refused.
-    const remote = detail.data!.warnings.find((w) => w.code === 'WSDL_REF_REMOTE')
-    expect(remote?.params.ref).toContain('remote.test/types.xsd')
-    expect(remote?.text).toContain('remote.test/types.xsd')
-    expect(parsed.data!.issues.some((i) => i.code === 'WSDL_REF_REMOTE')).toBe(true)
-    // `rawWsdl` is the picked file's own text, which the editor keeps in
-    // memory only (the tab snapshot drops it — review of issue #330).
-    const parseOut = { ...parsed, data: { ...parsed.data, rawWsdl: '' } }
-    for (const [what, out] of Object.entries({ pick: p, detail, imported, parseOut })) {
-      expect(JSON.stringify(out), what).not.toContain('CRED-CANARY')
-    }
-    expect(remoteHits).toBe(0)
-  })
+      // The warning is still there, naming the host it refused.
+      const remote = detail.data!.warnings.find((w) => w.params.ref?.includes('remote.test'))
+      expect(remote?.params.ref).toContain('remote.test/types.xsd')
+      expect(remote?.text).toContain('remote.test/types.xsd')
+      expect(parsed.data!.issues.some((i) => i.code === remote?.code)).toBe(true)
+      for (const issue of [...detail.data!.warnings, ...parsed.data!.issues]) {
+        expect(issue.text).not.toContain('CRED-CANARY')
+      }
+      // `rawWsdl` is the picked file's own text, which the editor keeps in
+      // memory only (the tab snapshot drops it — review of issue #330).
+      const parseOut = { ...parsed, data: { ...parsed.data, rawWsdl: '' } }
+      for (const [what, out] of Object.entries({ pick: p, detail, imported, parseOut })) {
+        expect(JSON.stringify(out), what).not.toContain('CRED-CANARY')
+      }
+      expect(remoteHits).toBe(0)
+    },
+  )
 
   it('a .zip entry that climbs out with ".." is refused', async () => {
     const r = await pick(

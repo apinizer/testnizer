@@ -202,10 +202,11 @@ export interface WsdlRootDetail {
 /**
  * Params as they may leave main (review of issue #339): a value is a path, a
  * file name, a parser sentence — or a reference URL out of the WSDL, which can
- * carry `user:pass@` and `?api_key=…`. Every value goes through the shared
- * credential scrub (`scrubConnectionText`: URL userinfo and query dropped,
- * literal credentials of the URL removed) before it reaches a warning, an
- * error envelope or the English fallback sentence.
+ * carry `user:pass@` and `?api_key=…`, with or without a scheme
+ * (`//user:pass@host/x.xsd`). Every value goes through the shared credential
+ * scrub (`scrubConnectionText`: URL userinfo and query dropped, literal
+ * credentials of the URL removed) before it reaches a warning, an error
+ * envelope or the English fallback sentence.
  */
 export function safeWsdlParams(params: WsdlSourceParams): WsdlSourceParams {
   const out: Record<string, string> = {}
