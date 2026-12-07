@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                  xmlns:tns="http://example.test/orders"
+                  targetNamespace="http://example.test/orders">
+  <wsdl:import namespace="http://example.test/orders" location="orders-interface.wsdl"/>
+  <wsdl:service name="OrderService">
+    <wsdl:port name="OrderPort" binding="tns:OrderBinding">
+      <soap:address location="http://orders.example.test/soap"/>
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>

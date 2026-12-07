@@ -14,6 +14,7 @@
  * next save.
  */
 import type { SoapVersion } from './soap-transport'
+import { isWsdlLinkNote, type WsdlLinkNote } from './wsdl-source'
 
 /** The fields of a WSDL operation a saved row keeps. */
 export interface SoapOperationLike {
@@ -30,6 +31,15 @@ export interface SoapOperationLike {
 export interface SoapRowMetaInput {
   mode: 'wsdl' | 'manual'
   wsdlUrl: string
+  /**
+   * A WSDL loaded from the local file system (issue #339): its path relative
+   * to the project's Working directory, POSIX separators — never absolute,
+   * so the link works on a teammate's machine with the same layout. The
+   * editor reloads it through `wsdl:parseLink`.
+   */
+  wsdlFile?: string | null
+  /** Why a WSDL loaded from a file has no `wsdlFile` (no / outside the Working directory, a .zip). */
+  wsdlFileNote?: WsdlLinkNote | null
   selectedService: string | null
   selectedPort: string | null
   selectedOperation: string | null
@@ -64,8 +74,13 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 /** The `metadata.soap` block for a SOAP row. */
 export function soapRowMeta(input: SoapRowMetaInput): Record<string, unknown> {
   const op = input.mode === 'wsdl' ? input.operation : null
+  const wsdlFile = typeof input.wsdlFile === 'string' && input.wsdlFile ? input.wsdlFile : null
   return {
     wsdlUrl: input.wsdlUrl,
+    ...(wsdlFile ? { wsdlFile } : {}),
+    ...(!wsdlFile && isWsdlLinkNote(input.wsdlFileNote)
+      ? { wsdlFileNote: input.wsdlFileNote }
+      : {}),
     selectedService: input.selectedService,
     selectedPort: input.selectedPort,
     selectedOperation: input.selectedOperation,
@@ -104,6 +119,9 @@ export function soapRowMeta(input: SoapRowMetaInput): Record<string, unknown> {
  */
 export function importedSoapRowMeta(input: {
   wsdlUrl: string
+  /** Local file imports (issue #339): the Working-directory link, or why there is none. */
+  wsdlFile?: string | null
+  wsdlFileNote?: WsdlLinkNote | null
   serviceName: string
   portName: string | null
   operation: SoapOperationLike
@@ -116,6 +134,8 @@ export function importedSoapRowMeta(input: {
   return soapRowMeta({
     mode: wsdl ? 'wsdl' : 'manual',
     wsdlUrl: input.wsdlUrl,
+    wsdlFile: input.wsdlFile,
+    wsdlFileNote: input.wsdlFileNote,
     selectedService: wsdl ? input.serviceName : null,
     selectedPort: wsdl ? input.portName : null,
     selectedOperation: wsdl ? operation.name : null,

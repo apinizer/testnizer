@@ -788,6 +788,9 @@ const NOT_CONTENT_CHANNELS = new Set([
   'import:pickPostmanFolder',
   'import:postmanFolder',
   'import:wsdl:parse',
+  // Issue #339: a dialog + a one-time handle (bad sources: wsdl-local-import-339.test.ts).
+  'import:wsdl:pick',
+  'import:wsdl:inspect',
   'save:importProject',
 ])
 

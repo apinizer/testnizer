@@ -17,7 +17,7 @@
  * then by name); a request's `examples:` / `messages:` path is replaced by
  * the parsed resource files; a path-backed script (`src:`) by its code.
  *
- * The same reader takes a zipped folder (`../zip.ts`): a folder on disk and
+ * The same reader takes a zipped folder (`../../archive/zip.ts`): a folder on disk and
  * the entries of a .zip are two `V3EntrySource`s; the checks and limits below
  * are applied once, here, to both.
  *
@@ -34,8 +34,8 @@
  * Everything is read BEFORE the import transaction starts (better-sqlite3
  * transactions are synchronous).
  */
-import fs from 'fs'
-import path from 'path'
+import { folderSource, type EntrySource, type SourceEntry } from '../../archive/entry-source'
+import { resolveRelativeRef } from '../../archive/relative-ref'
 import { V3InputError, V3_LIMITS, parseYamlSafe } from './safe-parse'
 
 type Doc = Record<string, unknown>
@@ -70,70 +70,17 @@ interface Entry {
   size: number
 }
 
-/** One file or folder an entry source reports; `rel` is a POSIX path relative to the root. */
-export interface V3SourceEntry {
-  rel: string
-  kind: 'dir' | 'file' | 'symlink' | 'other'
-  /** Bytes of a file (0 for anything else). */
-  size: number
-}
-
 /**
  * Where a v3 tree comes from: a picked folder on disk (`folderSource`) or the
- * entries of a .zip read in memory (`../zip.ts`). The `Reader` below is the
- * ONE owner of the entry map, the checks on paths written inside YAML files
- * and every count / size / depth limit (`V3_LIMITS`); a source only lists
- * entries and returns bytes.
- *
- * `walk` reports every entry, a folder before its contents; the callback
- * returns false for a folder that must not be descended. `read` returns one
- * scanned regular file's bytes, after the `Reader` has checked the caps.
+ * entries of a .zip read in memory (`../../archive/zip.ts`). Both live in
+ * `../../archive/entry-source.ts` (shared with the local WSDL import, issue
+ * #339). The `Reader` below is the ONE owner of the v3 entry map, the checks
+ * on paths written inside YAML files and every count / size / depth limit
+ * (`V3_LIMITS`); a source only lists entries and returns bytes.
  */
-export interface V3EntrySource {
-  walk(report: (e: V3SourceEntry) => boolean): void
-  read(rel: string): Buffer
-}
-
-/** A picked folder on disk. Symbolic links are reported, never followed; a read must stay inside the folder. */
-export function folderSource(root: string): V3EntrySource {
-  let st: fs.Stats
-  try {
-    st = fs.lstatSync(root)
-  } catch (e) {
-    throw new V3InputError(`Cannot open the folder: ${(e as Error).message}`)
-  }
-  if (st.isSymbolicLink()) throw new V3InputError('The picked folder is a symbolic link.')
-  if (!st.isDirectory()) throw new V3InputError('The picked path is not a folder.')
-  const realRoot = fs.realpathSync(root)
-  return {
-    walk(report) {
-      const walkDir = (absDir: string, relDir: string): void => {
-        for (const d of fs.readdirSync(absDir, { withFileTypes: true })) {
-          const rel = relDir ? `${relDir}/${d.name}` : d.name
-          const abs = path.join(absDir, d.name)
-          const ls = fs.lstatSync(abs)
-          const kind: V3SourceEntry['kind'] = ls.isSymbolicLink()
-            ? 'symlink'
-            : ls.isDirectory()
-              ? 'dir'
-              : ls.isFile()
-                ? 'file'
-                : 'other'
-          const descend = report({ rel, kind, size: kind === 'file' ? ls.size : 0 })
-          if (kind === 'dir' && descend) walkDir(abs, rel)
-        }
-      }
-      walkDir(root, '')
-    },
-    read(rel) {
-      const real = fs.realpathSync(path.join(root, ...rel.split('/')))
-      if (real !== realRoot && !real.startsWith(realRoot + path.sep)) {
-        throw new V3InputError(`"${rel}" resolves outside the picked folder.`)
-      }
-      return fs.readFileSync(real)
-    },
-  }
-}
+export type V3SourceEntry = SourceEntry
+export type V3EntrySource = EntrySource
+export { folderSource }
 
 const SKIP_DIRS = new Set(['.git', 'node_modules'])
 
@@ -251,14 +198,10 @@ class Reader {
    * when it leaves the collection root (FMT012) or does not exist.
    */
   resolveRef(fromDirRel: string, ref: string, collectionRootRel: string): string | null {
-    if (typeof ref !== 'string' || !ref.trim() || ref.includes('\0')) return null
-    if (path.posix.isAbsolute(ref) || /^[a-zA-Z]:[\\/]/.test(ref)) return null
-    const joined = path.posix.normalize(path.posix.join(fromDirRel || '.', ref.replace(/\\/g, '/')))
-    // Only a lone "." or a "./" prefix — never the dot of a ".resources" name
-    // (a request at the picked folder's root has `fromDirRel` "").
-    const trimmed = joined.replace(/\/+$/, '')
-    const rel = trimmed === '.' ? '' : trimmed.replace(/^\.\//, '')
-    if (rel === '..' || rel.startsWith('../')) return null
+    // `..` / absolute / empty: the shared rule (`archive/relative-ref.ts`).
+    const resolved = resolveRelativeRef(fromDirRel, ref)
+    if (!resolved.ok) return null
+    const rel = resolved.rel
     const inside =
       collectionRootRel === '' ||
       rel === collectionRootRel ||

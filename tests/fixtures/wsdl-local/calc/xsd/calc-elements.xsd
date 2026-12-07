@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            xmlns:t="http://example.test/calc/types"
+            xmlns:c="http://example.test/common"
+            targetNamespace="http://example.test/calc/types"
+            elementFormDefault="qualified">
+  <xsd:include schemaLocation="parts/operands.xsd"/>
+  <xsd:import namespace="http://example.test/common"/>
+  <xsd:element name="Add">
+    <xsd:complexType>
+      <xsd:sequence>
+        <xsd:element name="operands" type="t:Operands"/>
+        <xsd:element name="fee" type="c:Money"/>
+      </xsd:sequence>
+    </xsd:complexType>
+  </xsd:element>
+  <xsd:element name="AddResponse">
+    <xsd:complexType>
+      <xsd:sequence>
+        <xsd:element name="sum" type="xsd:int"/>
+      </xsd:sequence>
+    </xsd:complexType>
+  </xsd:element>
+</xsd:schema>

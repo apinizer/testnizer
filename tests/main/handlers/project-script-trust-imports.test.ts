@@ -786,6 +786,10 @@ describe('no import channel is left unclassified', () => {
     'import:pickPostmanFolder': 'reads a folder; writes no row',
     'import:wsdl:parse': 'parses; writes no row',
     'import:wsdl:parseFile': 'parses; writes no row',
+    // Issue #339: a local WSDL is picked and previewed behind a one-time
+    // handle; `import:wsdl` (wrapped) writes the rows.
+    'import:wsdl:pick': 'reads a file / folder / zip; writes no row',
+    'import:wsdl:inspect': 'previews a pick; writes no row',
     'import:postmanEnvironment': 'variables only',
     'import:insomniaEnvironment': 'variables only',
   }

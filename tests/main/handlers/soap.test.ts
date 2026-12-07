@@ -19,7 +19,6 @@ vi.mock('../../../src/main/db/database', () => ({
 
 vi.mock('../../../src/main/protocols/soap.engine', () => ({
   parseWsdl: vi.fn(async () => ({ operations: [], services: [] })),
-  parseWsdlFromContent: vi.fn(async () => ({ operations: [], services: [] })),
   executeSoap: vi.fn(async () => ({
     status: 200,
     statusText: 'OK',
@@ -50,12 +49,16 @@ describe('wsdl:parse + wsdl:parseFile', () => {
     expect(Array.isArray(res.data?.operations)).toBe(true)
   })
 
-  it('parses inline WSDL content', async () => {
+  // Issue #339: the SOAP editor's file load takes a one-time pick handle
+  // (`import:wsdl:pick`), never file content from the renderer. The local
+  // WSDL flow itself: wsdl-local-import-339.test.ts.
+  it('takes a pick handle, never file content', async () => {
     const res = (await harness.invoke('wsdl:parseFile', '<definitions/>')) as {
       success: boolean
-      data?: unknown
+      errorCode?: string
     }
-    expect(res.success).toBe(true)
+    expect(res.success).toBe(false)
+    expect(res.errorCode).toBe('WSDL_PICK_EXPIRED')
   })
 
   it('surfaces parser errors', async () => {

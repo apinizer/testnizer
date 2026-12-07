@@ -134,6 +134,17 @@ async function realpathOr(p: string): Promise<string> {
  * message.
  */
 async function resolveInside(dir: string, p: string): Promise<string> {
+  const target = await insideTarget(dir, p)
+  if (target === null) {
+    throw new Error(
+      `The file path "${p}" resolves outside Project Settings → Working directory ("${dir}"). Use a path inside that folder, or pick the file again.`,
+    )
+  }
+  return target
+}
+
+/** `p` (relative) resolved in `dir`, or null when it lands outside — the check {@link resolveInside} words. */
+async function insideTarget(dir: string, p: string): Promise<string | null> {
   const target = resolve(dir, p)
   let outside = escapes(relative(resolve(dir), target))
   if (!outside) {
@@ -145,12 +156,7 @@ async function resolveInside(dir: string, p: string): Promise<string> {
     }
     if (real !== undefined) outside = escapes(relative(await realpathOr(dir), real))
   }
-  if (outside) {
-    throw new Error(
-      `The file path "${p}" resolves outside Project Settings → Working directory ("${dir}"). Use a path inside that folder, or pick the file again.`,
-    )
-  }
-  return target
+  return outside ? null : target
 }
 
 /**
@@ -200,4 +206,78 @@ export async function allowPickedBodyFiles(projectId: string, picked: string[]):
       return
     }
   }
+}
+
+// ─── A link to a file, stored relative to the Working directory (issue #339) ──
+//
+// A WSDL imported from disk keeps its path relative to the project's Working
+// directory (`metadata.soap.wsdlFile`), never an absolute path: on a
+// teammate's machine with the same repository layout the link still works
+// (SoapUI writes absolute paths, which break when the project moves). The
+// same inside-check as a body file path: real path against real path.
+
+export type WorkingDirectoryLinkNote =
+  | 'noWorkingDirectory'
+  | 'invalidWorkingDirectory'
+  | 'outsideWorkingDirectory'
+
+/**
+ * `absPath` as a link relative to the project's Working directory (POSIX
+ * separators), or null + why not: no Working directory, a relative one, or
+ * the file is outside it.
+ */
+export async function workingDirectoryLink(
+  projectId: string | null | undefined,
+  absPath: string,
+): Promise<{ link: string } | { link: null; note: WorkingDirectoryLinkNote }> {
+  const dir = workingDirectoryOf(projectId ? await loadProjectSettings(projectId) : undefined)
+  if (!dir) return { link: null, note: 'noWorkingDirectory' }
+  if (!isAbsolute(dir)) return { link: null, note: 'invalidWorkingDirectory' }
+  if (!(await isInsideWorkingDirectory(dir, absPath))) {
+    return { link: null, note: 'outsideWorkingDirectory' }
+  }
+  const rel = relative(await realpathOr(dir), await realpathOr(absPath))
+  if (!rel || escapes(rel)) return { link: null, note: 'outsideWorkingDirectory' }
+  return { link: rel.split(sep).join('/') }
+}
+
+export type WorkingDirectoryLinkTarget =
+  | { ok: true; path: string; dir: string }
+  | {
+      ok: false
+      reason: WorkingDirectoryLinkNote | 'invalidLink'
+      dir?: string
+    }
+
+/**
+ * A stored link (see {@link workingDirectoryLink}) → the absolute path it
+ * names in the CURRENT Working directory. Refused: no / a relative Working
+ * directory, a link that is absolute or climbs out with `..`, and one that
+ * lands outside the folder through a symbolic link. Whether the file exists
+ * is the reader's question.
+ */
+export async function resolveWorkingDirectoryLink(
+  projectId: string | null | undefined,
+  link: unknown,
+): Promise<WorkingDirectoryLinkTarget> {
+  const dir = workingDirectoryOf(projectId ? await loadProjectSettings(projectId) : undefined)
+  if (!dir) return { ok: false, reason: 'noWorkingDirectory' }
+  if (!isAbsolute(dir)) return { ok: false, reason: 'invalidWorkingDirectory', dir }
+  if (
+    typeof link !== 'string' ||
+    !link.trim() ||
+    link.includes('\0') ||
+    isAbsolute(link) ||
+    /^[a-zA-Z]:[\\/]/.test(link) ||
+    link.startsWith('\\')
+  ) {
+    return { ok: false, reason: 'invalidLink', dir }
+  }
+  const native = link.split('/').join(sep)
+  if (escapes(relative(resolve(dir), resolve(dir, native)))) {
+    return { ok: false, reason: 'invalidLink', dir }
+  }
+  const target = await insideTarget(dir, native)
+  if (target === null) return { ok: false, reason: 'outsideWorkingDirectory', dir }
+  return { ok: true, path: target, dir }
 }

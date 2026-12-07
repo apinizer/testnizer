@@ -7,45 +7,17 @@
  * `assertBounded` (`src/shared/bounded-document.ts`, the alias-bomb check every
  * importer shares).
  */
-import {
-  assertBounded,
-  DOCUMENT_LIMITS,
-  InputDocumentError,
-} from '../../../../shared/bounded-document'
+import { assertBounded, InputDocumentError } from '../../../../shared/bounded-document'
+import { SOURCE_LIMITS } from '../../archive/limits'
 
 export { assertBounded }
 
-/** Limits for one import (a whole folder or one file). */
-export const V3_LIMITS = {
-  /** Files read from a folder (YAML + referenced scripts). */
-  maxFiles: 5000,
-  /** Directory entries looked at while scanning (files + folders). */
-  maxEntries: 20_000,
-  /** Bytes of one file. */
-  maxFileBytes: 5 * 1024 * 1024,
-  /** Bytes read in total. */
-  maxTotalBytes: 50 * 1024 * 1024,
-  /** Folder nesting below the picked folder. */
-  maxDirDepth: 32,
-  /** Nesting of one parsed document. */
-  maxNodeDepth: DOCUMENT_LIMITS.maxNodeDepth,
-  /** Values visited in one document (aliases counted per use). */
-  maxNodesPerDocument: DOCUMENT_LIMITS.maxNodesPerDocument,
-  // ── A .zip import (`../zip.ts`): checked while the archive is read in
-  // memory, before any entry reaches a reader. `maxEntries` above caps the
-  // entry count of an archive too; the v3 caps above still apply to a zipped
-  // v3 folder's files.
-  /** Bytes of the .zip file itself. */
-  maxArchiveBytes: 100 * 1024 * 1024,
-  /** Uncompressed bytes of one entry (a JSON data dump can be large). */
-  maxArchiveEntryBytes: 50 * 1024 * 1024,
-  /** Uncompressed bytes of all entries together. */
-  maxArchiveTotalBytes: 100 * 1024 * 1024,
-  /** Uncompressed : compressed ratio of one entry (zip bomb), checked above `ratioCheckFromBytes`. */
-  maxCompressionRatio: 100,
-  /** Entries smaller than this are not ratio-checked (a small, repetitive file compresses well). */
-  ratioCheckFromBytes: 1024 * 1024,
-} as const
+/**
+ * Limits for one import (a whole folder or one file). The numbers live in
+ * `../../archive/limits.ts` (`SOURCE_LIMITS`), shared with the local WSDL
+ * import (issue #339); `V3_LIMITS` is the same object.
+ */
+export const V3_LIMITS = SOURCE_LIMITS
 
 export const V3InputError = InputDocumentError
 export type V3InputError = InputDocumentError

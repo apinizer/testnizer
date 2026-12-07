@@ -3,47 +3,27 @@
  * and its .zip follow-up), held in main behind an opaque handle: the
  * renderer gets the handle and a summary, never a path it could swap nor the
  * archive's bytes. A handle is single-use and expires after 30 minutes; only
- * a few are kept.
+ * a few are kept (`../../archive/handle-store.ts`, shared with the local
+ * WSDL import).
  */
-import { randomUUID } from 'crypto'
 import path from 'path'
+import { createHandleStore } from '../../archive/handle-store'
 import { wrapsEachCollection, type PostmanPickedContent, type PostmanDocumentSet } from '../archive'
 
 interface Picked {
   folderPath: string
   content: PostmanPickedContent
-  at: number
 }
 
-const TTL_MS = 30 * 60 * 1000
-const MAX_KEPT = 8
-const picked = new Map<string, Picked>()
-
-function prune(now: number): void {
-  for (const [k, v] of picked) if (now - v.at > TTL_MS) picked.delete(k)
-  while (picked.size > MAX_KEPT) {
-    const oldest = picked.keys().next().value
-    if (oldest === undefined) break
-    picked.delete(oldest)
-  }
-}
+const picked = createHandleStore<Picked>()
 
 export function rememberPickedFolder(folderPath: string, content: PostmanPickedContent): string {
-  const now = Date.now()
-  const handle = randomUUID()
-  picked.set(handle, { folderPath, content, at: now })
-  prune(now)
-  return handle
+  return picked.remember({ folderPath, content })
 }
 
 /** The picked folder for `handle` (removed: one import per pick); null when unknown / expired. */
 export function takePickedFolder(handle: unknown): Picked | null {
-  if (typeof handle !== 'string') return null
-  const p = picked.get(handle)
-  if (!p) return null
-  picked.delete(handle)
-  if (Date.now() - p.at > TTL_MS) return null
-  return p
+  return picked.take(handle)
 }
 
 /** Requests in a v3 item tree. */
