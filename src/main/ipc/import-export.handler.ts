@@ -1734,12 +1734,13 @@ export function buildOpenApiProjectExport(projectId: string): CollectionExportRe
             },
           }
         } else if (body.type === 'xml' || body.type === 'html') {
-          // For non-JSON text bodies, prefer the original content captured at
-          // import time, then any current `body.content`, then a small
-          // placeholder so consumers see *some* example payload.
+          // For non-JSON text bodies, the current `body.content` (what the user
+          // edited and saved — `openApi` survives Ctrl+S, issue #336), then the
+          // content captured at import time, then a small placeholder so
+          // consumers see *some* example payload.
           const original = openApiMeta?.requestBodyContent?.[mediaType]
           const content =
-            original ?? (typeof example === 'string' && example.length > 0 ? example : '')
+            typeof example === 'string' && example.length > 0 ? example : (original ?? '')
           operation.requestBody = {
             content: {
               [mediaType]: {
