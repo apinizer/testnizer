@@ -281,18 +281,11 @@ describe('the palette and Ctrl+S take the same decision (issue #331)', () => {
   })
 })
 
-// File → Save is labelled with the same chord; it has no renderer-testable seam
-// short of mounting the whole AppShell, so its routing is pinned on source.
+// File → Save (labelled with the same chord) runs through the mounted AppShell
+// in `menu-save-331.test.tsx`.
 describe('every "Save ⌘S" surface routes through saveActiveTab', () => {
   const root = path.resolve(__dirname, '../../src/renderer')
   const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8')
-
-  it('native menu File → Save', () => {
-    const src = read('components/layout/AppShell.tsx')
-    const block = src.slice(src.indexOf("case 'menu:save':"), src.indexOf("case 'menu:newTab':"))
-    expect(block).toContain('saveActiveTab()')
-    expect(block).not.toContain('setShowSaveModal')
-  })
 
   it('the URL bar Save button', () => {
     expect(read('components/layout/use-url-bar-save.ts')).toContain('saveActiveTab(')
