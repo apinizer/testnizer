@@ -2,6 +2,28 @@ import { ipcMain } from 'electron'
 import { randomUUID, scrypt, randomBytes, timingSafeEqual } from 'crypto'
 import { getDb } from '../db/database'
 import { verifyOsPassword } from '../lib/os-auth'
+import { readStoredSetting } from './settings.handler'
+import { WELCOME_DONE_KEY, shouldShowWelcome, type AuthLaunchState } from '../../shared/auth-launch'
+
+// ─── Launch facts (issue #327) ───────────────────────────────────
+
+/**
+ * Whether this launch created the database (`initDatabase().created`), set
+ * once at startup by `index.ts`. Until set it is false: an unknown launch
+ * opens straight in rather than showing the Welcome screen again.
+ */
+let dbCreatedThisLaunch = false
+
+export function setDbCreatedThisLaunch(created: boolean): void {
+  dbCreatedThisLaunch = created
+}
+
+function hasLocalPassword(): boolean {
+  const user = getDb()
+    .prepare('SELECT id FROM users WHERE auth_provider = ? AND password_hash IS NOT NULL')
+    .get('local') as { id: string } | undefined
+  return !!user
+}
 
 // ─── Password helpers (crypto.scrypt — no extra dependency) ──────
 
@@ -100,11 +122,26 @@ export function registerAuthHandlers(): void {
   // ─── Check if password is set ─────────────────────────────
   ipcMain.handle('auth:hasPassword', async () => {
     try {
-      const db = getDb()
-      const user = db
-        .prepare('SELECT id FROM users WHERE auth_provider = ? AND password_hash IS NOT NULL')
-        .get('local') as { id: string } | undefined
-      return { success: true, data: { hasPassword: !!user } }
+      return { success: true, data: { hasPassword: hasLocalPassword() } }
+    } catch (e) {
+      return { success: false, error: (e as Error).message }
+    }
+  })
+
+  // ─── Which screen this launch opens on (issue #327) ───────
+  // The Welcome screen only on the launch that created the database and only
+  // until the first-run choice is recorded; the recorded choice alone is not
+  // trusted (absent on pre-#240 profiles, wiped by settings:reset, unreadable
+  // when settings.json is corrupt). Rule: src/shared/auth-launch.ts.
+  ipcMain.handle('auth:launchState', async () => {
+    try {
+      const hasPassword = hasLocalPassword()
+      const welcomeDone = hasPassword ? false : (await readStoredSetting(WELCOME_DONE_KEY)) === true
+      const data: AuthLaunchState = {
+        hasPassword,
+        showWelcome: shouldShowWelcome({ hasPassword, welcomeDone, dbCreatedThisLaunch }),
+      }
+      return { success: true, data }
     } catch (e) {
       return { success: false, error: (e as Error).message }
     }

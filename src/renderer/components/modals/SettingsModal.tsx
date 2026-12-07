@@ -9,9 +9,16 @@ import Modal from '../shared/Modal'
 import SettingsAppPasswordSection from './SettingsAppPasswordSection'
 import SettingsAppearanceSection, { type AppearanceDraft } from './SettingsAppearanceSection'
 import SettingsNetworkSection, { type NetworkDraft } from './SettingsNetworkSection'
+import SettingsStartupSection from './SettingsStartupSection'
+import {
+  parseStartupPreference,
+  startupDraftOf,
+  startupPreferenceOf,
+  type StartupDraft,
+} from '../../lib/startup-session'
 import { useSettingsSwitch } from './use-settings-switch'
 
-type SettingsState = AppearanceDraft & NetworkDraft
+type SettingsState = AppearanceDraft & NetworkDraft & StartupDraft
 
 interface StoredAppSettings {
   defaultTimeout?: number
@@ -23,6 +30,7 @@ interface StoredAppSettings {
     port?: number
     auth?: { username?: string; password?: string }
   }
+  startup?: unknown
 }
 
 function getSettingsApi() {
@@ -30,9 +38,10 @@ function getSettingsApi() {
 }
 
 /** The stored app settings as draft fields (only what the store holds). */
-function fromStore(s: StoredAppSettings): Partial<NetworkDraft> {
+function fromStore(s: StoredAppSettings): Partial<NetworkDraft & StartupDraft> {
   const mode = s.proxy?.mode
   return {
+    ...startupDraftOf(parseStartupPreference(s.startup)),
     ...(typeof s.defaultTimeout === 'number' ? { timeout: s.defaultTimeout } : {}),
     ...(typeof s.sslVerification === 'boolean' ? { sslVerification: s.sslVerification } : {}),
     ...(typeof s.followRedirects === 'boolean' ? { followRedirects: s.followRedirects } : {}),
@@ -87,6 +96,8 @@ export default function SettingsModal() {
     proxyPort: '',
     proxyUser: '',
     proxyPassword: '',
+    startupMode: 'last',
+    startupProjectId: '',
   })
   /** What the dialog loaded — the cross-link's unsaved-changes guard compares to it. */
   const [baseline, setBaseline] = useState<SettingsState>(settings)
@@ -169,6 +180,7 @@ export default function SettingsModal() {
               ? { auth: { username: settings.proxyUser, password: settings.proxyPassword } }
               : {}),
           },
+          startup: startupPreferenceOf(settings),
         })
         if (res && res.success === false) throw new Error(res.error ?? t('settings.saveFailed'))
       } catch (e) {
@@ -237,6 +249,7 @@ export default function SettingsModal() {
 
         <div className="space-y-5">
           <SettingsAppearanceSection value={settings} onChange={update} />
+          <SettingsStartupSection value={settings} onChange={update} />
           <SettingsNetworkSection value={settings} onChange={update} />
 
           {/* Updates: the auto-check / auto-download toggles the updater reads

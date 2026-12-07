@@ -7,8 +7,8 @@
  * calls `useAuthStore.disablePassword` with the typed password, a wrong
  * password stays in the form as an inline alert, and a successful disable keeps
  * the session going: Settings stays open and its status flips to "Off" (the
- * real store action — later launches skip the Welcome screen, see
- * auth-launch-gate.test.tsx).
+ * real store action), and the next launch opens straight in through
+ * `auth:launchState` (issue #327; rules in auth-launch-gate.test.tsx).
  */
 import * as React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -138,9 +138,19 @@ describe('Settings → App password → Turn off', () => {
         setAll: vi.fn(async () => ({ success: true })),
         set: settingsSet,
       },
-      auth: { disablePassword: ipcDisable },
+      auth: {
+        disablePassword: ipcDisable,
+        // Main's answer after the password is off on an existing profile (issue #327).
+        launchState: vi.fn(async () => ({
+          success: true,
+          data: { hasPassword: false, showWelcome: false },
+        })),
+      },
     }
-    useAuthStore.setState({ disablePassword: original.disablePassword })
+    useAuthStore.setState({
+      disablePassword: original.disablePassword,
+      checkSession: original.checkSession,
+    })
     render(<SettingsModal />)
     openDisableAndSubmit('Secret123')
     await waitFor(() =>
@@ -156,6 +166,14 @@ describe('Settings → App password → Turn off', () => {
     expect(s.isGuest).toBe(true)
     expect(s.hasPasswordSet).toBe(false)
     expect(settingsSet).toHaveBeenCalledWith('auth.welcomeDone', true)
+
+    // The next launch opens straight in, not on the Welcome screen.
+    useAuthStore.setState({ isAuthenticated: false, isGuest: false, hasPasswordSet: null })
+    await useAuthStore.getState().checkSession()
+    const next = useAuthStore.getState()
+    expect(next.isAuthenticated).toBe(true)
+    expect(next.isGuest).toBe(true)
+    expect(next.hasPasswordSet).toBe(false)
   })
 
   it('keeps the form open with an inline error on a wrong password', async () => {

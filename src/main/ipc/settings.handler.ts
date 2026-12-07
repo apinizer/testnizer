@@ -161,6 +161,21 @@ async function getStore(): Promise<StoreInstance> {
   return storeInstance
 }
 
+/**
+ * One stored value for a main-side reader, as stored (no secret decryption,
+ * no project-settings merge). `undefined` when the key is absent or the store
+ * cannot be read: electron-store throws on every access while `settings.json`
+ * is unparseable, and a caller deciding the launch screen (issue #327) must
+ * still get an answer.
+ */
+export async function readStoredSetting(key: string): Promise<unknown> {
+  try {
+    return (await getStore()).get(key)
+  } catch {
+    return undefined
+  }
+}
+
 export function registerSettingsHandlers(): void {
   ipcMain.handle('settings:getAll', async () => {
     try {

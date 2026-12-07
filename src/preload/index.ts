@@ -20,6 +20,7 @@ const api = {
   // ─── Auth ───────────────────────────────────────────────
   auth: {
     hasPassword: (): Promise<unknown> => ipcRenderer.invoke('auth:hasPassword'),
+    launchState: (): Promise<unknown> => ipcRenderer.invoke('auth:launchState'),
     setPassword: (payload: unknown): Promise<unknown> =>
       ipcRenderer.invoke('auth:setPassword', payload),
     login: (payload: unknown): Promise<unknown> => ipcRenderer.invoke('auth:login', payload),

@@ -1,30 +1,14 @@
 import { create } from 'zustand'
 import { t } from '../lib/i18n'
+import { WELCOME_DONE_KEY } from '../../shared/auth-launch'
 
 const SESSION_TOKEN_KEY = 'testnizer_session_token'
 const GUEST_MODE_KEY = 'testnizer_guest_mode'
-/**
- * electron-store key (issue #240): the user has made the first-run choice
- * (Continue Anonymous / set a password) or turned the password off. With this
- * set and no password, a launch opens straight into the app instead of the
- * Welcome screen. Not localStorage: that is per-origin renderer state and the
- * dev/prod origins differ; settings live with the rest of the app's config.
- */
-export const WELCOME_DONE_KEY = 'auth.welcomeDone'
+/** electron-store key of the first-run choice (issue #240); main reads it (issue #327). */
+export { WELCOME_DONE_KEY }
 
 function markWelcomeDone(): void {
   void Promise.resolve(window.api?.settings?.set?.(WELCOME_DONE_KEY, true)).catch(() => {})
-}
-
-async function readWelcomeDone(): Promise<boolean> {
-  try {
-    const res = (await window.api?.settings?.get?.(WELCOME_DONE_KEY)) as
-      | { success?: boolean; data?: unknown }
-      | undefined
-    return res?.success === true && res.data === true
-  } catch {
-    return false
-  }
 }
 
 /** State of a password-less session — the same shape "Continue Anonymous" sets. */
@@ -95,18 +79,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // A launch never reuses a previous session token — clear it.
     localStorage.removeItem(SESSION_TOKEN_KEY)
     localStorage.removeItem(GUEST_MODE_KEY)
-    // Issue #240: with no app password and the first-run choice already made,
-    // open straight into the app (the "Continue Anonymous" path) instead of
-    // showing the Welcome screen on every launch. Any doubt (IPC error,
-    // password set, fresh profile) falls through to the start screen.
+    // Issues #240 / #327: with no app password, open straight into the app
+    // (the "Continue Anonymous" state) unless main says this is the first
+    // launch of a new profile. Main owns that decision (`auth:launchState`);
+    // the choice is recorded again so it survives a lost settings file.
+    // Any doubt (IPC error, password set) falls through to the start screen.
     try {
-      const [pw, welcomeDone] = await Promise.all([
-        window.api.auth.hasPassword(),
-        readWelcomeDone(),
-      ])
-      if (pw?.success && pw.data?.hasPassword === false && welcomeDone) {
+      const res = await window.api.auth.launchState()
+      if (res?.success && res.data?.hasPassword === false && res.data.showWelcome === false) {
         localStorage.setItem(GUEST_MODE_KEY, 'true')
         set({ ...GUEST_NO_PASSWORD })
+        markWelcomeDone()
         return
       }
     } catch {

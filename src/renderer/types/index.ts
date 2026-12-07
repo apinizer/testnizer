@@ -1123,6 +1123,26 @@ export interface AppSettings {
     ntlm?: { domain?: string }
   }
   autoUpdate: boolean
+  /** What opens on launch (issue #326) — absent = `last`. See `lib/startup-session.ts`. */
+  startup?: StartupPreference
+  /** Projects open at the last session, written by `workspace.store` (issue #326). */
+  lastSession?: LastSession
+}
+
+/** Settings → On startup (issue #326). */
+export type StartupMode = 'last' | 'project' | 'home'
+
+export interface StartupPreference {
+  mode: StartupMode
+  /** Only meaningful for `project`. */
+  projectId?: string
+}
+
+export interface LastSession {
+  /** Projects with an open header tab, in header order. */
+  openProjectIds: string[]
+  /** The project that was on screen; null when none of the open ones was. */
+  activeProjectId: string | null
 }
 
 // ─── UI State ────────────────────────────────────────────────

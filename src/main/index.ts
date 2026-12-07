@@ -18,6 +18,7 @@ import { runActiveEnvironmentMigration } from './db/active-environment-migration
 import { runFilesOutsideWorkingDirectoryMigration } from './db/files-outside-wd-migration'
 import { registerAllHandlers } from './ipc'
 import { migrateProjectSettings } from './ipc/settings.handler'
+import { setDbCreatedThisLaunch } from './ipc/auth.handler'
 import { initAutoUpdater } from './updater'
 import { initLogging, mainLog } from './diagnostics'
 import { currentBuildIdentity } from './lib/build-identity'
@@ -340,6 +341,9 @@ app.whenReady().then(async () => {
     app.quit()
     return
   }
+
+  // Issue #327: the Welcome screen is only for the launch that created the DB.
+  setDbCreatedThisLaunch(dbInit.created)
 
   // Issue #297: what the pre-migration copy did goes to the log either way.
   const backup = dbInit.preMigrationBackup

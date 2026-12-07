@@ -77,6 +77,8 @@ interface AuthSessionInfo {
 
 interface AuthApi {
   hasPassword(): Promise<IpcResult<{ hasPassword: boolean }>>
+  /** Which screen this launch opens on (issue #327) — main owns the decision. */
+  launchState(): Promise<IpcResult<AuthLaunchState>>
   setPassword(payload: {
     password: string
     recoveryEmail?: string
@@ -573,6 +575,7 @@ import type {
 } from '../shared/mqtt'
 import type { MockServerKind } from '../shared/mock-kind'
 import type { ConnectionErrorInfo } from '../shared/connection-error'
+import type { AuthLaunchState } from '../shared/auth-launch'
 import type { ListenErrorInfo } from '../shared/listen-error'
 
 /**

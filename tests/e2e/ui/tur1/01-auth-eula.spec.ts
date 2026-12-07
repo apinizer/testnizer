@@ -61,14 +61,19 @@ uiTest.describe('Tur1 — Password lifecycle [MST-002]', () => {
       await win3.waitForLoadState('domcontentloaded')
       await waitForApiBridge(win3)
       await acceptEula(win3).catch(() => {})
-      // Guest path or project home without password prompt. Wait for a rendered
-      // post-login screen first: `isVisible()` alone is false before any render.
+      // Straight into the app: no password prompt and no Welcome screen
+      // (issues #240 / #327). Wait for a settled screen first, then judge it:
+      // the guest button alone used to pass here.
+      const inApp3 = win3
+        .getByTestId('project-home')
+        .or(win3.getByTestId('workbench'))
+        .or(win3.getByTestId('nav-apis'))
+        .first()
       await expect(
-        win3
-          .getByTestId('login-continue-anonymous')
-          .or(win3.getByTestId('project-home'))
-          .or(win3.getByTestId('nav-apis')),
+        win3.getByTestId('login-continue-anonymous').or(inApp3).first(),
       ).toBeVisible({ timeout: 15_000 })
+      await expect(win3.getByTestId('login-continue-anonymous')).toHaveCount(0)
+      await expect(inApp3).toBeVisible()
       await expect(win3.locator('input[type="password"]')).toHaveCount(0)
       await app3.close()
     } finally {
