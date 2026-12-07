@@ -48,7 +48,13 @@ async function tokenCentre(page: Page): Promise<{ x: number; y: number }> {
     .locator('span', { hasText: /^\{\{tokenVar\}\}$/ })
   await expect(token).toHaveCount(1)
   const box = (await token.boundingBox())!
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  // Only the part of the token inside the field is on screen (a narrow window
+  // can scroll it): aim at the middle of that part.
+  const field = (await urlInput(page).boundingBox())!
+  const left = Math.max(box.x, field.x + 2)
+  const right = Math.min(box.x + box.width, field.x + field.width - 2)
+  expect(right).toBeGreaterThan(left)
+  return { x: (left + right) / 2, y: box.y + box.height / 2 }
 }
 
 uiTest.describe('URL bar — a click on a {{var}} token edits the URL', () => {
