@@ -1216,6 +1216,15 @@ const translations: Record<Locale, Record<string, string>> = {
     'settings.system': 'System',
     'settings.turkish': 'Turkish',
     'settings.english': 'English',
+    // On startup (issue #326)
+    'settings.startup.title': 'On startup',
+    'settings.startup.modeLast': 'Open the last project',
+    'settings.startup.modeProject': 'Open a specific project',
+    'settings.startup.modeHome': 'Show the project list',
+    'settings.startup.project': 'Project',
+    'settings.startup.chooseProject': 'Choose a project',
+    'settings.startup.noProjects': 'No projects yet',
+    'settings.startup.hint': 'Applies the next time Testnizer starts.',
     'settings.appPassword': 'App password',
     'settings.appPasswordOn': 'On — Testnizer asks for it when it starts',
     'settings.appPasswordOff': 'Off — Testnizer opens without a password',
@@ -3451,6 +3460,8 @@ const translations: Record<Locale, Record<string, string>> = {
     // Toast notifications — global feedback for save/import/auth/branch/etc.
     'toast.saved': 'Saved',
     'toast.requestSaved': 'Request saved',
+    'toast.startupProjectMissing':
+      'The default project could not be found. Choose a project to open.',
     'toast.requestOrphaned':
       'This request no longer exists in the collection. Choose where to save it.',
     'toast.saveFailed': 'Save failed',
@@ -6252,6 +6263,15 @@ const translations: Record<Locale, Record<string, string>> = {
     'settings.system': 'Sistem',
     'settings.turkish': 'Türkçe',
     'settings.english': 'İngilizce',
+    // On startup (issue #326)
+    'settings.startup.title': 'Açılışta',
+    'settings.startup.modeLast': 'Son projeyi aç',
+    'settings.startup.modeProject': 'Belirli bir projeyi aç',
+    'settings.startup.modeHome': 'Proje listesini göster',
+    'settings.startup.project': 'Proje',
+    'settings.startup.chooseProject': 'Bir proje seçin',
+    'settings.startup.noProjects': 'Henüz proje yok',
+    'settings.startup.hint': "Testnizer'ın bir sonraki açılışında uygulanır.",
     'settings.appPassword': 'Uygulama şifresi',
     'settings.appPasswordOn': 'Açık — Testnizer açılırken bu şifreyi sorar',
     'settings.appPasswordOff': 'Kapalı — Testnizer şifre sormadan açılır',
@@ -8495,6 +8515,7 @@ const translations: Record<Locale, Record<string, string>> = {
     // Toast notifications — global feedback
     'toast.saved': 'Kaydedildi',
     'toast.requestSaved': 'İstek kaydedildi',
+    'toast.startupProjectMissing': 'Varsayılan proje bulunamadı. Açmak için bir proje seçin.',
     'toast.requestOrphaned': 'Bu istek artık koleksiyonda yok. Nereye kaydedileceğini seçin.',
     'toast.saveFailed': 'Kaydetme başarısız',
     'toast.imported': 'İçe aktarıldı',

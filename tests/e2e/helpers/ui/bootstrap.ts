@@ -75,8 +75,30 @@ export async function loginAsGuest(page: Page): Promise<void> {
   )
 }
 
-/** Create and open a local HTTP project from Project Home. */
+/**
+ * Create and open a local HTTP project from Project Home.
+ *
+ * Issue #326: a relaunch or a renderer reload on a used profile reopens the
+ * last projects, so the app may come up on the workbench instead of Project
+ * Home. The project already active → done; open in the header → switch to it;
+ * otherwise go Home and continue from there.
+ */
 export async function createAndOpenProject(page: Page, name = E2E_PROJECT_NAME): Promise<void> {
+  const workbench = page.getByTestId('workbench')
+  await expect(page.getByTestId('project-home').or(workbench)).toBeVisible({ timeout: 20_000 })
+  // optional: the workbench is only up when the startup restore reopened a project; Project Home otherwise
+  if (await workbench.isVisible().catch(() => false)) {
+    const tab = page.locator(`[data-testid="header-project-tab"][title="${name}"]`).first()
+    if ((await tab.count()) > 0) {
+      if ((await tab.getAttribute('data-active')) !== 'true') await tab.click()
+      await expect(tab).toHaveAttribute('data-active', 'true', { timeout: 10_000 })
+      await expect(page.getByTestId('nav-apis')).toBeVisible({ timeout: 15_000 })
+      return
+    }
+    await page.getByTestId('header-home').click()
+    await expect(page.getByTestId('project-home')).toBeVisible({ timeout: 10_000 })
+  }
+
   const existing = page.getByTestId('project-card').filter({ hasText: name })
   if (
     // optional: reuse the project card when it exists, create it otherwise; nav-apis must be visible either way

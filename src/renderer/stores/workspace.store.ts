@@ -18,6 +18,14 @@ import { scrubTabCredentials } from '../lib/credential-text'
 import { readRequestSettingsJson } from '../../shared/request-settings'
 import { orderTreeLevel } from '../../shared/tree-order'
 import { t } from '../lib/i18n'
+import {
+  LAST_SESSION_KEY,
+  STARTUP_KEY,
+  parseLastSession,
+  parseStartupPreference,
+  planStartup,
+  type LastSession,
+} from '../lib/startup-session'
 
 /**
  * Did a write actually land?
@@ -705,6 +713,90 @@ export function collectExpandableIds(nodes: TreeNode[], out: string[] = []): str
   return out
 }
 
+/**
+ * Startup project restore + session recording (issue #326). The decision is
+ * `lib/startup-session.ts`; this is the store side. Module state, because it
+ * belongs to the renderer load, not to any project:
+ *  - `initializing` makes concurrent `initialize()` calls share one run
+ *    (AppShell calls it from render for a password-less guest);
+ *  - `startupRestored`: the restore runs once per renderer load;
+ *  - `sessionRecording` stays off until the restore has run, or the empty
+ *    initial state would overwrite the session it is about to read;
+ *  - `sessionActiveId` is the last project that was on screen: Home keeps it
+ *    while that project's header tab stays open, so the next launch reopens it.
+ */
+let initializing: Promise<void> | null = null
+let startupRestored = false
+let sessionRecording = false
+let sessionActiveId: string | null = null
+let lastWrittenSession = ''
+
+/** A settings read that resolves the value or throws — a failed read must not look like "absent". */
+async function readStoredSetting(key: string): Promise<unknown> {
+  const res = (await window.api?.settings?.get?.(key)) as
+    | { success?: boolean; data?: unknown }
+    | undefined
+  if (res?.success !== true) throw new Error(`settings read failed: ${key}`)
+  return res.data
+}
+
+/**
+ * Open what the user's startup preference asks for. Runs after the project
+ * list is loaded and before `initialized`, so Project Home never flashes. Any
+ * read failure leaves the project list on screen (the pre-#326 behaviour).
+ * Each project's request tabs come back through `setActiveProject`'s own
+ * `tabsByProject` restore.
+ */
+async function restoreStartupProjects(): Promise<void> {
+  if (startupRestored) return
+  startupRestored = true
+  let plan: ReturnType<typeof planStartup>
+  try {
+    const [pref, session] = await Promise.all([
+      readStoredSetting(STARTUP_KEY),
+      readStoredSetting(LAST_SESSION_KEY),
+    ])
+    const ids = useWorkspaceStore.getState().projects.map((p) => p.id)
+    plan = planStartup(parseStartupPreference(pref), parseLastSession(session), ids)
+  } catch {
+    return
+  }
+  if (plan.missingDefault) {
+    // Lazy: the protocol stores import this one and must load without a DOM
+    // (`tests/main/renderer-stores-node-import.test.ts`). Longer than the
+    // default: it shows while the window is still coming up.
+    void import('../lib/toast')
+      .then(({ toast }) => toast.warning(t('toast.startupProjectMissing'), { duration: 10_000 }))
+      .catch(() => {})
+  }
+  if (!plan.active) return
+  sessionActiveId = plan.active
+  useWorkspaceStore.setState({ openProjectIds: plan.open })
+  // Same path as a Project Home card click. Its synchronous part sets
+  // `activeProjectId` + the tab strip; the env + tree load continues on its own.
+  void Promise.resolve(useWorkspaceStore.getState().setActiveProject(plan.active)).catch(() => {})
+}
+
+/** Write `lastSession` when the open / active projects change — fire-and-forget. */
+function recordLastSession(s: { openProjectIds: string[]; activeProjectId: string | null }): void {
+  if (s.activeProjectId) sessionActiveId = s.activeProjectId
+  if (!sessionRecording) return
+  const active =
+    sessionActiveId && s.openProjectIds.includes(sessionActiveId) ? sessionActiveId : null
+  const session: LastSession = { openProjectIds: [...s.openProjectIds], activeProjectId: active }
+  const json = JSON.stringify(session)
+  if (json === lastWrittenSession) return
+  lastWrittenSession = json
+  void Promise.resolve(window.api?.settings?.set?.(LAST_SESSION_KEY, session))
+    .then((res) => {
+      // A refused write is retried by the next change instead of being skipped as "same".
+      if ((res as { success?: boolean } | undefined)?.success === false) lastWrittenSession = ''
+    })
+    .catch(() => {
+      lastWrittenSession = ''
+    })
+}
+
 export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   initialized: false,
   workspaces: [],
@@ -721,30 +813,35 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   activeNodeId: null,
   searchQuery: '',
 
-  initialize: async () => {
-    if (get().initialized) return
+  initialize: () => {
+    if (get().initialized) return Promise.resolve()
+    initializing ??= (async () => {
+      try {
+        const wsResult = await window.api?.workspace?.list()
+        if (wsResult?.success && wsResult.data) {
+          const workspaces = wsResult.data as Workspace[]
+          set({ workspaces })
 
-    try {
-      const wsResult = await window.api?.workspace?.list()
-      if (wsResult?.success && wsResult.data) {
-        const workspaces = wsResult.data as Workspace[]
-        set({ workspaces })
+          if (workspaces.length > 0) {
+            const wsId = workspaces[0].id
+            set({ activeWorkspaceId: wsId })
 
-        if (workspaces.length > 0) {
-          const wsId = workspaces[0].id
-          set({ activeWorkspaceId: wsId })
-
-          const projResult = await window.api?.project?.list(wsId)
-          if (projResult?.success && projResult.data) {
-            set({ projects: projResult.data as Project[] })
+            const projResult = await window.api?.project?.list(wsId)
+            if (projResult?.success && projResult.data) {
+              set({ projects: projResult.data as Project[] })
+            }
           }
         }
+      } catch {
+        // IPC not available
       }
-    } catch {
-      // IPC not available
-    }
 
-    set({ initialized: true })
+      // Issue #326: reopen the last / default project before the first paint.
+      await restoreStartupProjects().catch(() => {})
+      sessionRecording = true
+      set({ initialized: true })
+    })()
+    return initializing
   },
 
   setActiveWorkspace: (id) => {
@@ -1139,4 +1236,11 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 useTabsStore.subscribe(() => {
   const projectId = useWorkspaceStore.getState().activeProjectId
   if (projectId) snapshotProjectTabs(projectId)
+})
+
+// Issue #326: remember which projects are open for the next launch. The one
+// writer of `lastSession`; idle until the startup restore has run.
+useWorkspaceStore.subscribe((s, prev) => {
+  if (s.openProjectIds === prev.openProjectIds && s.activeProjectId === prev.activeProjectId) return
+  recordLastSession(s)
 })
