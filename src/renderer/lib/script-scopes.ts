@@ -9,6 +9,7 @@
  * its single variable map. Both now keep the scopes apart.
  */
 import { useEnvironmentStore } from '../stores/environment.store'
+import { mergeVariableLayers } from '../../shared/variable-layers'
 import type { ScriptRunResult } from './test-runner'
 
 /** Writes made by the earlier scripts of one send's cascade, per scope. */
@@ -67,6 +68,23 @@ export function sendScriptScopes(writes: SendScriptWrites): {
     vaultKeys,
     environmentActive: !!env,
   }
+}
+
+/**
+ * What `{{var}}` resolves against on this send, after the cascade's scripts so
+ * far: each scope's stored values with that scope's writes, then the scopes
+ * merged by the rule Run uses (`mergeVariableLayers`: local > environment >
+ * project variables). Issue #334: the writes used to be one overlay laid over
+ * the environment, so `pm.globals.set('x')` beat an environment `x` on Send —
+ * the request differed from the URL Preview and from Run.
+ */
+export function sendResolutionVars(writes: SendScriptWrites): Record<string, string> {
+  const { envMap, globalMap, localVars } = sendScriptScopes(writes)
+  return mergeVariableLayers({
+    globals: Object.fromEntries(globalMap),
+    environment: Object.fromEntries(envMap),
+    locals: localVars,
+  })
 }
 
 /**

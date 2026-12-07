@@ -70,9 +70,9 @@
     "id": "F06",
     "journey": "pm.variables.set in Send",
     "origin": "CLAUDE.md gotcha: pm.variables.set Send'de de cozulur (varUpdates)",
-    "file": "src/renderer/stores/request.store.ts",
-    "find": "        scriptResult.envUpdates,\n        scriptResult.varUpdates,\n      )\n      // Persist pre-request env/global",
-    "replace": "        scriptResult.envUpdates,\n      )\n      // Persist pre-request env/global",
+    "file": "src/renderer/lib/script-scopes.ts",
+    "find": "    environment: Object.fromEntries(envMap),\n    locals: localVars,\n  })",
+    "replace": "    environment: Object.fromEntries(envMap),\n    locals: {},\n  })",
     "specs": [
       "tests/e2e/ui/tur1/02-scripts-deep.spec.ts",
       "tests/e2e/ui/flows/tier1-core.spec.ts",

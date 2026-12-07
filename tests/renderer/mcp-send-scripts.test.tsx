@@ -13,7 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import type { Tab, TestAssertion } from '../../src/renderer/types'
+import type { Environment, Tab, TestAssertion } from '../../src/renderer/types'
 import { useMcpStore } from '../../src/renderer/stores/mcp.store'
 import { useRequestStore } from '../../src/renderer/stores/request.store'
 import { useTabsStore } from '../../src/renderer/stores/tabs.store'
@@ -133,12 +133,35 @@ beforeEach(() => {
   setLocale('en')
   installApi()
   env = { greeting: 'hello mcp' }
+  // `{{var}}` on Send resolves from the active environment's rows (issue #334:
+  // per scope, like Run), so the fake keeps those rows in step with `env`.
+  const envRows = (): Environment[] => [
+    {
+      id: 'env1',
+      workspace_id: 'ws1',
+      name: 'E',
+      is_active: true,
+      created_at: 0,
+      updated_at: 0,
+      variables: Object.entries(env).map(([key, value], i) => ({
+        id: `v${i}`,
+        key,
+        value,
+        initialValue: value,
+        enabled: true,
+        secret: false,
+      })),
+    },
+  ]
   applyScriptUpdates = vi.fn(async (envUpdates: Record<string, string>) => {
     Object.assign(env, envUpdates)
+    useEnvironmentStore.setState({ environments: envRows() })
   })
   useEnvironmentStore.setState({
     getActiveVariables: () => ({ ...env }),
     applyScriptUpdates,
+    environments: envRows(),
+    activeEnvironmentId: 'env1',
     globalVariables: [],
   } as never)
   useWorkspaceStore.setState({ activeWorkspaceId: null, activeProjectId: null } as never)
