@@ -45,16 +45,21 @@ function parseQueryPairs(url: string): QueryPair[] {
 const samePair = (row: KeyValuePair, pair: QueryPair): boolean =>
   row.key === pair.key && row.value === pair.value
 
+const hasKey = (row: KeyValuePair): boolean => row.key.trim() !== ''
+
 /**
  * For each URL pair, the enabled row it continues (issue #332), or undefined
  * for a new pair. A keystroke changes one stretch of the query, so the
  * unchanged pairs at both ends are matched in place first (this keeps
- * duplicate keys on their own rows). In the changed stretch a pair takes the
- * row with its key (n-th `page` → n-th `page` row), and what is left pairs up
- * by position, so an edited key keeps its row. Rows without a key come last
- * there: they were not in the URL.
+ * duplicate keys on their own rows). Only rows the URL shows take part in
+ * that: a row without a key (Add parameter) is not in the URL, and lining it
+ * up against the last pair would push a duplicate key onto the wrong row. In
+ * the changed stretch a pair takes the row with its key (n-th `page` → n-th
+ * `page` row), and what is left pairs up by position, so an edited key keeps
+ * its row. Rows without a key come last there.
  */
-function matchRows(rows: KeyValuePair[], pairs: QueryPair[]): (KeyValuePair | undefined)[] {
+function matchRows(enabled: KeyValuePair[], pairs: QueryPair[]): (KeyValuePair | undefined)[] {
+  const rows = enabled.filter(hasKey)
   const match: (KeyValuePair | undefined)[] = new Array(pairs.length)
   let start = 0
   while (start < rows.length && start < pairs.length && samePair(rows[start], pairs[start])) {
@@ -74,9 +79,10 @@ function matchRows(rows: KeyValuePair[], pairs: QueryPair[]): (KeyValuePair | un
     const row = byKey.get(pairs[i].key)?.shift()
     if (row) taken.add((match[i] = row))
   }
-  const hasKey = (row: KeyValuePair): boolean => row.key.trim() !== ''
-  const spare = left.filter((row) => !taken.has(row))
-  const byPosition = [...spare.filter(hasKey), ...spare.filter((row) => !hasKey(row))]
+  const byPosition = [
+    ...left.filter((row) => !taken.has(row)),
+    ...enabled.filter((row) => !hasKey(row)),
+  ]
   for (let i = start; i < pairEnd; i++) {
     if (!match[i]) match[i] = byPosition.shift()
   }

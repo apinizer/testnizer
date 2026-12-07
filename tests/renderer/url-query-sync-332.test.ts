@@ -105,6 +105,23 @@ describe('mergeParamsFromUrl keeps the row a pair continues (#332)', () => {
       expect(shape(out, ['t1', 't2'])).toEqual([['t2', 'tag', 'b', 'second', true]])
     })
 
+    // A row added with "Add parameter" has no key, so it is not in the URL.
+    // It must not stop the unchanged trailing pair from matching its row,
+    // wherever it sits.
+    it.each([
+      ['after them', (): KeyValuePair[] => [...tags(), row('blank', '', '')]],
+      ['between them', (): KeyValuePair[] => [tags()[0], row('blank', '', ''), tags()[1]]],
+      ['before them', (): KeyValuePair[] => [row('blank', '', ''), ...tags()]],
+    ])('removing the first one keeps the second row with a key-less row %s', (_, rows) => {
+      const out = mergeParamsFromUrl(`${BASE}?tag=b`, rows())
+      expect(shape(out, ['t1', 't2', 'blank'])).toEqual([['t2', 'tag', 'b', 'second', true]])
+    })
+
+    it('removing the last one keeps the first row with a key-less row after them', () => {
+      const out = mergeParamsFromUrl(`${BASE}?tag=a`, [...tags(), row('blank', '', '')])
+      expect(shape(out, ['t1', 't2', 'blank'])).toEqual([['t1', 'tag', 'a', 'first', true]])
+    })
+
     it('editing the key of the first one keeps both rows in place', () => {
       const out = mergeParamsFromUrl(`${BASE}?x=a&tag=b`, tags())
       expect(shape(out, ['t1', 't2'])).toEqual([
