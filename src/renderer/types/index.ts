@@ -4,6 +4,7 @@
 import type { MockServerKind } from '../../shared/mock-kind'
 import type { MockLlmConfig, MockSseStreamConfig } from '../../shared/mock-stream'
 import type { ConnectionErrorInfo } from '../../shared/connection-error'
+import type { ImportWarning } from '../../shared/import-warnings'
 
 export type { MockServerKind }
 
@@ -1102,6 +1103,8 @@ export interface ImportResult {
   suggestedEnvVars?: Record<string, string>
   /** Everything skipped or degraded, one line per item (shown in the Import result step). */
   warnings?: string[]
+  /** The `warnings` lines the result step words in the UI language (`src/shared/import-warnings.ts`). */
+  importWarnings?: ImportWarning[]
   error?: string
 }
 

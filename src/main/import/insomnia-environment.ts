@@ -35,17 +35,21 @@ import {
   type SourcedVariable,
   type VariableRow,
 } from './postman/environment'
+import { convertInsomniaText, noteInsomniaTemplates } from './insomnia-templates'
 
 /**
  * An Insomnia environment's `data` → rows. Accepts the object map (current
  * exports; a non-string value — Insomnia allows nested JSON — is stored as
- * JSON text) and the legacy `[{ name, value }]` array.
+ * JSON text) and the legacy `[{ name, value }]` array. A value that refers to
+ * another variable (`{{ _.baseUrl }}/v2`) is written `{{baseUrl}}/v2` (issue
+ * #337); what cannot be converted stays as written and goes to `kept`.
  */
-export function insomniaEnvRows(data: unknown): VariableRow[] {
+export function insomniaEnvRows(data: unknown, kept: Set<string> = new Set()): VariableRow[] {
   const rows: VariableRow[] = []
   const push = (key: string, value: unknown): void => {
     if (!key) return
-    const text = typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value)
+    const raw = typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value)
+    const text = convertInsomniaText(raw, kept)
     rows.push({ key, value: text, description: null, enabled: true, secret: false })
   }
   if (Array.isArray(data)) {
@@ -74,7 +78,9 @@ export function writeInsomniaBaseEnvironment(
   warnings: string[],
 ): number {
   const where = `Insomnia base environment "${name}"`
-  const vars: SourcedVariable[] = insomniaEnvRows(data).map((row) => ({ row, where }))
+  const kept = new Set<string>()
+  const vars: SourcedVariable[] = insomniaEnvRows(data, kept).map((row) => ({ row, where }))
+  noteInsomniaTemplates(warnings, 'baseEnvironment', name, kept)
   if (vars.length === 0) return 0
   const { added } = writeProjectVariables(projectId, workspaceId, vars, where, warnings)
   warnings.push(
@@ -100,7 +106,9 @@ export function writeInsomniaSubEnvironment(
   warnings: string[],
   now: number,
 ): { id: string; name: string } {
-  const rows = insomniaEnvRows(data)
+  const kept = new Set<string>()
+  const rows = insomniaEnvRows(data, kept)
+  noteInsomniaTemplates(warnings, 'environment', name, kept)
   const res = upsertProjectEnvironment(db, projectId, workspaceId, name, rows, now)
   if (rows.length === 0) {
     warnings.push(`Insomnia environment "${name}" had no variables.`)

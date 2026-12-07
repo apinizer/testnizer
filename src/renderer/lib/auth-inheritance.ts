@@ -8,6 +8,7 @@
  * the main-process version (same "paralellik" class as env-vars / runner auth).
  */
 import type { AuthConfig } from '../types'
+import { normalizeAuthConfig } from '../../shared/auth-config'
 
 export interface StoredProjectAuth {
   type?: 'none' | 'inherit' | 'basic' | 'bearer' | 'api-key'
@@ -83,7 +84,8 @@ export function resolveEffectiveAuth(
   for (const lv of levels) {
     if (!lv || !lv.type || lv.type === 'inherit') continue
     if (lv.type === 'none') return null
-    return lv
+    // A 1.6.0 OpenAPI import stored API Key as 'apiKey' (issue #336).
+    return normalizeAuthConfig(lv)
   }
   return projectAuth
 }
@@ -160,7 +162,10 @@ interface ResolveOutput {
  */
 export async function resolveInheritance(input: ResolveInput): Promise<ResolveOutput> {
   const fallback: ResolveOutput = {
-    auth: input.requestAuth && input.requestAuth.type !== 'inherit' ? input.requestAuth : null,
+    auth:
+      input.requestAuth && input.requestAuth.type !== 'inherit'
+        ? normalizeAuthConfig(input.requestAuth)
+        : null,
     preScripts: input.requestPre && input.requestPre.trim() ? [input.requestPre] : [],
     postScripts: input.requestPost && input.requestPost.trim() ? [input.requestPost] : [],
     folderNames: [],

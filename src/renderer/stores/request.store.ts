@@ -29,6 +29,7 @@ import {
   scrubTargetCredentials,
 } from '../lib/credential-text'
 import { isCredentialArgName } from '../../shared/credential-headers'
+import { normalizeAuthConfig } from '../../shared/auth-config'
 import { useResponseStore } from './response.store'
 import { useTabsStore } from './tabs.store'
 import { useWorkspaceStore } from './workspace.store'
@@ -1210,7 +1211,9 @@ export const useRequestStore = create<RequestStore>((set, get) => ({
       ),
       headers: data.headers || [],
       body: data.body || { type: 'none' },
-      auth: data.auth || { type: 'none' },
+      // A 1.6.0 OpenAPI import stored API Key as 'apiKey' (issue #336): the
+      // store holds 'api-key', so Ctrl+S writes the row back corrected.
+      auth: normalizeAuthConfig<AuthConfig>(data.auth || { type: 'none' }),
       preScript: data.preScript ?? '',
       postScript: data.postScript ?? '',
       assertions: data.assertions ?? [],

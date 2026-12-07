@@ -28,6 +28,8 @@ import { useTranslation } from '../../lib/i18n'
 import { formatCount } from '../../lib/plural'
 import { toast } from '../../lib/toast'
 import { classifyPostmanDocument, isPostmanVariablesKind } from '../../../shared/postman-detect'
+import type { ImportWarning } from '../../../shared/import-warnings'
+import { importWarningLines } from '../../lib/import-warning-text'
 
 type Pane = { kind: 'globals' } | { kind: 'env'; id: string }
 
@@ -148,6 +150,7 @@ export default function EnvironmentModal() {
               environmentName?: string
               suggestedEnvVars?: Record<string, string>
               warnings?: string[]
+              importWarnings?: ImportWarning[]
             }
             error?: string
           }
@@ -197,9 +200,12 @@ export default function EnvironmentModal() {
               : t('env.importSuccess'),
         )
         // Nothing silently dropped (issue #276): vault-linked secrets, the
-        // Globals note, an inactive imported environment.
+        // Globals note, an inactive imported environment. Coded lines (Insomnia
+        // templates kept as written) in the UI language, as in the Import panel.
         const warnings = result?.data?.warnings ?? []
-        if (warnings.length > 0) toast.warning(warnings.join(' · '))
+        if (warnings.length > 0) {
+          toast.warning(importWarningLines(warnings, result?.data?.importWarnings, t).join(' · '))
+        }
       } else {
         const errMsg = result?.data?.error || result?.error || t('env.unknownError')
         toast.error(`${t('env.importFailed')}: ${errMsg}`)

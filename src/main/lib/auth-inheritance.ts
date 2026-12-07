@@ -16,6 +16,7 @@
 
 import type { FolderRow } from '../db/project.repo'
 import type { StoredProjectAuth } from './project-settings'
+import { normalizeAuthConfig } from '../../shared/auth-config'
 
 /** Minimal AuthConfig shape — the engine's concrete auth object. */
 export interface AuthConfigLike {
@@ -85,7 +86,8 @@ export function resolveEffectiveAuth(
   for (const lv of levels) {
     if (!lv || !lv.type || lv.type === 'inherit') continue
     if (lv.type === 'none') return null // explicit "no auth" halts inheritance
-    return lv
+    // A 1.6.0 OpenAPI import stored API Key as 'apiKey' (issue #336).
+    return normalizeAuthConfig(lv)
   }
   return projectAuth
 }

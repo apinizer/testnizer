@@ -20,6 +20,7 @@
  * `{{var}}` (secret variables stay as placeholders) before calling this.
  */
 import { applyPathVariables } from '../path-variables'
+import { normalizeAuthConfig } from '../auth-config'
 import {
   defaultContentTypeForBody,
   hasHeaderIgnoreCase,
@@ -124,7 +125,8 @@ export function normalizeRequest(input: CodegenInput): CodegenRequest {
   const userHas = (name: string): boolean => hasHeaderIgnoreCase(userRecord, name)
 
   let auth: CodegenRequest['auth']
-  const a = input.auth
+  // A 1.6.0 OpenAPI import stored API Key as 'apiKey' (issue #336).
+  const a = normalizeAuthConfig(input.auth)
   const addAuthHeader = (key: string, value: string): void => {
     if (!userHas(key)) headers.push({ key, value })
   }

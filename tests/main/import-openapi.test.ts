@@ -1081,3 +1081,192 @@ describe('Edge cases', () => {
     expect(row.name).toBe('GET /anon')
   })
 })
+
+// ─── Issue #336 — API Key security schemes ────────────────────
+
+describe('issue #336 — API Key auth from securitySchemes / securityDefinitions', () => {
+  const ok = { '200': { description: 'OK' } }
+  const authByName = (projectId: string): Record<string, unknown> =>
+    Object.fromEntries(
+      (
+        memDb
+          .prepare('SELECT name, request_schema FROM endpoints WHERE project_id = ?')
+          .all(projectId) as Array<{ name: string; request_schema: string }>
+      ).map((row) => [row.name, JSON.parse(row.request_schema).auth]),
+    )
+
+  it('OpenAPI 3: apiKey in header / query is stored as the app type `api-key`; bearer unchanged', async () => {
+    const projectId = randomUUID()
+    seedProject(projectId)
+    const spec = {
+      openapi: '3.0.0',
+      info: { title: 'httpbin', version: '1' },
+      servers: [{ url: 'https://httpbin.org' }],
+      components: {
+        securitySchemes: {
+          k: { type: 'apiKey', in: 'header', name: 'X-API-Key' },
+          q: { type: 'apiKey', in: 'query', name: 'api_key' },
+          b: { type: 'http', scheme: 'bearer' },
+        },
+      },
+      paths: {
+        '/headers': { get: { summary: 'Headers', security: [{ k: [] }], responses: ok } },
+        '/query': { get: { summary: 'Query', security: [{ q: [] }], responses: ok } },
+        '/bearer': { get: { summary: 'Bearer', security: [{ b: [] }], responses: ok } },
+      },
+    }
+    const r = await importOpenApi(projectId, JSON.stringify(spec))
+    expect(r.success).toBe(true)
+    const auth = authByName(projectId)
+    expect(auth.Headers).toEqual({
+      type: 'api-key',
+      apiKey: { key: 'X-API-Key', value: '', in: 'header' },
+    })
+    expect(auth.Query).toEqual({
+      type: 'api-key',
+      apiKey: { key: 'api_key', value: '', in: 'query' },
+    })
+    expect(auth.Bearer).toEqual({ type: 'bearer', bearer: { token: '' } })
+  })
+
+  it('an apiKey sent in a cookie is reported, not moved to a header', async () => {
+    const projectId = randomUUID()
+    seedProject(projectId)
+    const spec = {
+      openapi: '3.0.0',
+      info: { title: 'c', version: '1' },
+      components: {
+        securitySchemes: { c: { type: 'apiKey', in: 'cookie', name: 'session' } },
+      },
+      security: [{ c: [] }],
+      paths: {
+        '/a': { get: { summary: 'A', responses: ok } },
+        '/b': { get: { summary: 'B', responses: ok } },
+      },
+    }
+    const r = await importOpenApi(projectId, JSON.stringify(spec))
+    expect(r.success).toBe(true)
+    const auth = authByName(projectId)
+    expect(auth.A).toEqual({ type: 'none' })
+    expect(auth.B).toEqual({ type: 'none' })
+    const cookieNotes = (r.data?.warnings ?? []).filter((w) => w.includes('session'))
+    // One line for the scheme, not one per request.
+    expect(cookieNotes).toHaveLength(1)
+    expect(cookieNotes[0]).toMatch(/cookie/i)
+  })
+
+  it('Swagger 2: securityDefinitions apiKey → `api-key`, basic → basic', async () => {
+    const projectId = randomUUID()
+    seedProject(projectId)
+    const spec = {
+      swagger: '2.0',
+      info: { title: 'legacy', version: '1' },
+      host: 'httpbin.org',
+      basePath: '/',
+      schemes: ['https'],
+      securityDefinitions: {
+        k: { type: 'apiKey', in: 'header', name: 'X-API-Key' },
+        q: { type: 'apiKey', in: 'query', name: 'api_key' },
+        basicAuth: { type: 'basic' },
+      },
+      paths: {
+        '/headers': { get: { summary: 'Headers', security: [{ k: [] }], responses: ok } },
+        '/query': { get: { summary: 'Query', security: [{ q: [] }], responses: ok } },
+        '/basic': { get: { summary: 'Basic', security: [{ basicAuth: [] }], responses: ok } },
+      },
+    }
+    const r = await importOpenApi(projectId, JSON.stringify(spec))
+    expect(r.success).toBe(true)
+    const auth = authByName(projectId)
+    expect(auth.Headers).toEqual({
+      type: 'api-key',
+      apiKey: { key: 'X-API-Key', value: '', in: 'header' },
+    })
+    expect(auth.Query).toEqual({
+      type: 'api-key',
+      apiKey: { key: 'api_key', value: '', in: 'query' },
+    })
+    expect(auth.Basic).toEqual({ type: 'basic', basic: { username: '', password: '' } })
+  })
+})
+
+describe('issue #336 — a cookie API key scheme on OpenAPI export', () => {
+  const ok = { '200': { description: 'OK' } }
+  type Doc = {
+    paths: Record<string, Record<string, { security?: unknown }>>
+    components?: { securitySchemes?: Record<string, unknown> }
+  }
+
+  it('round-trips as {type: apiKey, in: cookie, name}, never as a bearer', async () => {
+    const projectId = randomUUID()
+    seedProject(projectId)
+    const spec = {
+      openapi: '3.0.0',
+      info: { title: 'c', version: '1' },
+      components: {
+        securitySchemes: { c: { type: 'apiKey', in: 'cookie', name: 'session' } },
+      },
+      paths: { '/a': { get: { summary: 'A', security: [{ c: [] }], responses: ok } } },
+    }
+    await importOpenApi(projectId, JSON.stringify(spec))
+    const doc = JSON.parse((await exportOpenApi(projectId)).data!) as Doc
+    expect(doc.components?.securitySchemes?.c).toEqual({
+      type: 'apiKey',
+      in: 'cookie',
+      name: 'session',
+    })
+    expect(doc.paths['/a'].get.security).toEqual([{ c: [] }])
+  })
+
+  it('an auth the user set after import is exported next to the cookie scheme', async () => {
+    const projectId = randomUUID()
+    seedProject(projectId)
+    const spec = {
+      openapi: '3.0.0',
+      info: { title: 'c', version: '1' },
+      components: {
+        securitySchemes: { c: { type: 'apiKey', in: 'cookie', name: 'session' } },
+      },
+      paths: { '/a': { get: { summary: 'A', security: [{ c: [] }], responses: ok } } },
+    }
+    await importOpenApi(projectId, JSON.stringify(spec))
+    const row = memDb
+      .prepare('SELECT id, request_schema FROM endpoints WHERE project_id = ?')
+      .get(projectId) as { id: string; request_schema: string }
+    const schema = JSON.parse(row.request_schema) as Record<string, unknown>
+    schema.auth = { type: 'bearer', bearer: { token: '{{t}}' } }
+    memDb
+      .prepare('UPDATE endpoints SET request_schema = ? WHERE id = ?')
+      .run(JSON.stringify(schema), row.id)
+    const doc = JSON.parse((await exportOpenApi(projectId)).data!) as Doc
+    expect(doc.paths['/a'].get.security).toEqual([{ c: [] }, { bearerAuth: [] }])
+    expect(doc.components?.securitySchemes?.c).toEqual({
+      type: 'apiKey',
+      in: 'cookie',
+      name: 'session',
+    })
+    expect(doc.components?.securitySchemes?.bearerAuth).toEqual({ type: 'http', scheme: 'bearer' })
+  })
+
+  it('a row whose scheme cannot be recovered gets no security requirement', async () => {
+    const projectId = randomUUID()
+    seedProject(projectId)
+    const now = Date.now()
+    // As this branch's first build stored it: the scheme name only, no auth.
+    const schema = {
+      method: 'GET',
+      url: 'https://h.test/a',
+      auth: { type: 'none' },
+      openApi: { securitySchemeNames: ['c'] },
+    }
+    memDb
+      .prepare(
+        `INSERT INTO endpoints (id, project_id, folder_id, name, protocol, method, path, status, request_schema, sort_order, created_at, updated_at)
+         VALUES (?, ?, NULL, 'A', 'http', 'GET', ?, 'developing', ?, 0, ?, ?)`,
+      )
+      .run(randomUUID(), projectId, schema.url, JSON.stringify(schema), now, now)
+    const doc = JSON.parse((await exportOpenApi(projectId)).data!) as Doc
+    expect(doc.paths['/a'].get.security).toBeUndefined()
+    expect(doc.components?.securitySchemes?.c).toBeUndefined()
+  })
+})

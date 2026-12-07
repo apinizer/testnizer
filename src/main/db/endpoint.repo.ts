@@ -138,6 +138,39 @@ export function createEndpoint(data: {
   return getEndpointById(id)!
 }
 
+/**
+ * `request_schema` keys an importer writes and an exporter reads back, which the
+ * request editor neither shows nor saves. Ctrl+S rebuilds `request_schema` from
+ * the editor, so these are taken from the stored row on every update, never from
+ * the incoming schema: `openApi` holds the operationId, every tag, the original
+ * security scheme names and a cookie API key scheme the auth cannot carry
+ * (issue #336). Add a key here only if no editor writes it.
+ */
+export const IMPORTER_OWNED_SCHEMA_KEYS = ['openApi'] as const
+
+function schemaObject(text: string | null | undefined): Record<string, unknown> | null {
+  if (!text) return null
+  try {
+    const value: unknown = JSON.parse(text)
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}
+
+/** `next` with the stored row's importer-owned keys put back. */
+export function keepImporterOwnedKeys(next: string, stored: string | null): string {
+  const storedObj = schemaObject(stored)
+  const owned = IMPORTER_OWNED_SCHEMA_KEYS.filter((k) => storedObj && Object.hasOwn(storedObj, k))
+  if (owned.length === 0) return next
+  const nextObj = schemaObject(next)
+  if (!nextObj) return next
+  for (const key of owned) nextObj[key] = storedObj![key]
+  return JSON.stringify(nextObj)
+}
+
 export function updateEndpoint(
   id: string,
   data: {
@@ -171,7 +204,9 @@ export function updateEndpoint(
     data.method ?? existing.method,
     data.path ?? existing.path,
     data.status ?? existing.status,
-    data.request_schema ?? existing.request_schema,
+    data.request_schema != null
+      ? keepImporterOwnedKeys(data.request_schema, existing.request_schema)
+      : existing.request_schema,
     data.response_schemas ?? existing.response_schemas,
     data.sort_order ?? existing.sort_order,
     now,
