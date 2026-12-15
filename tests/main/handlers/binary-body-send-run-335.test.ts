@@ -305,3 +305,32 @@ describe('Run — a binary request that got no response still records the summar
     expect(runRow.results_json).not.toContain(SECRET)
   })
 })
+
+/**
+ * Issue #357 — rows older builds imported from Postman keep the file path in
+ * `content`, not `binaryPath`. Send and Run read it as the file and send its
+ * bytes (both go through `executeHttpRequest`, so Send ≡ Run).
+ */
+describe('issue #357 — a row whose file path is in content (older Postman imports)', () => {
+  const LEGACY = { type: 'binary', content: FILE }
+
+  it('Send: the server receives the file bytes', async () => {
+    const res = (await harness.invoke('request:send', {
+      method: 'POST',
+      url: `${base}/upload`,
+      body: LEGACY,
+      _projectId: projectId,
+    })) as { success: boolean; data?: { status?: number; actualRequest?: { body?: string } } }
+    expect(res.data?.status).toBe(200)
+    expect(received?.bytes.equals(BYTES)).toBe(true)
+    expect(res.data?.actualRequest?.body).toBe(SUMMARY)
+  })
+
+  it('Run: the server receives the same bytes', async () => {
+    const r = await runOne(`${base}/upload`, LEGACY)
+    expect(r.error).toBeUndefined()
+    expect(r.status).toBe(200)
+    expect(received?.bytes.equals(BYTES)).toBe(true)
+    expect(r.requestBody).toBe(SUMMARY)
+  })
+})

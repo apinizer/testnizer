@@ -423,7 +423,8 @@ describe('importPostman — realistic v2.1 collection', () => {
     })
 
     const blob = get('Binary Upload').body
-    expect(blob).toEqual({ type: 'binary', content: '/tmp/raw.bin' })
+    // The path is where the Body tab and the engine read it (issue #357).
+    expect(blob).toEqual({ type: 'binary', binaryPath: '/tmp/raw.bin' })
   })
 })
 

@@ -30,6 +30,7 @@ import {
 } from '../lib/credential-text'
 import { isCredentialArgName } from '../../shared/credential-headers'
 import { normalizeAuthConfig } from '../../shared/auth-config'
+import { normalizeBinaryBody } from '../../shared/binary-body'
 import { useResponseStore } from './response.store'
 import { useTabsStore } from './tabs.store'
 import { useWorkspaceStore } from './workspace.store'
@@ -1210,7 +1211,9 @@ export const useRequestStore = create<RequestStore>((set, get) => ({
         })),
       ),
       headers: data.headers || [],
-      body: data.body || { type: 'none' },
+      // An older Postman import put a file body's path in `content` (issue
+      // #357): the store holds it as `binaryPath`, so Ctrl+S writes it back.
+      body: normalizeBinaryBody<RequestBody>(data.body || { type: 'none' }),
       // A 1.6.0 OpenAPI import stored API Key as 'apiKey' (issue #336): the
       // store holds 'api-key', so Ctrl+S writes the row back corrected.
       auth: normalizeAuthConfig<AuthConfig>(data.auth || { type: 'none' }),

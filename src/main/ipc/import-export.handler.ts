@@ -14,6 +14,7 @@ import {
   requestFollowRedirects,
 } from '../../shared/request-settings'
 import { normalizeAuthConfig } from '../../shared/auth-config'
+import { binaryBodyPath } from '../../shared/binary-body'
 import { orderSuiteFolders, orderSuiteItems } from '../../shared/suite-order'
 import { orderTreeLevel, orderTreeRequests } from '../../shared/tree-order'
 import { chooseGraphqlOperation } from '../../shared/graphql-row'
@@ -1968,6 +1969,8 @@ interface UiRequestSchema {
     content?: string
     formData?: UiKeyValuePair[]
     urlEncoded?: UiKeyValuePair[]
+    /** A file body's path (issue #357). */
+    binaryPath?: string
   }
   auth?: Record<string, unknown>
   preScript?: string
@@ -2120,7 +2123,9 @@ export function bodyToPostman(body: UiRequestSchema['body']): PostmanBody | unde
         })),
       }
     case 'binary':
-      return { mode: 'file', file: { src: body.content ?? '' } }
+      // The path is `binaryPath`; a row an older build imported keeps it in
+      // `content` (issue #357).
+      return { mode: 'file', file: { src: binaryBodyPath(body) ?? '' } }
     default:
       return undefined
   }
@@ -3557,6 +3562,8 @@ interface InsomniaResource {
 interface InsomniaBody {
   mimeType?: string
   text?: string
+  /** A "Binary File" body's path (issue #357; Insomnia's model has it on the body). */
+  fileName?: string
   params?: Array<{
     name: string
     value: string
@@ -4213,9 +4220,21 @@ export function mapInsomniaBodyToUi(body: InsomniaBody | undefined): {
     filePath?: string
   }>
   urlEncoded?: Array<{ id: string; key: string; value: string; enabled: boolean }>
+  binaryPath?: string
 } {
   if (!body) return { type: 'none' }
   const mime = body.mimeType ?? ''
+  // Insomnia's "Binary File" body: the path is `fileName` on the body itself
+  // (its model, `insomnia-data/src/models/request.ts`). It used to fall to the
+  // default branch and import as no body (issue #357).
+  if (
+    typeof body.fileName === 'string' &&
+    body.fileName !== '' &&
+    mime !== 'multipart/form-data' &&
+    mime !== 'application/x-www-form-urlencoded'
+  ) {
+    return { type: 'binary', binaryPath: body.fileName }
+  }
 
   switch (mime) {
     case 'application/json':
@@ -4348,6 +4367,12 @@ function bodyToInsomnia(body: UiRequestSchema['body']): InsomniaBody | undefined
           ...(kv.enabled === false ? { disabled: true } : {}),
         })),
       }
+    case 'binary': {
+      // Insomnia's "Binary File" body (issue #357); the binary body used to be
+      // dropped. A row an older build imported keeps the path in `content`.
+      const fileName = binaryBodyPath(body)
+      return fileName ? { mimeType: 'application/octet-stream', fileName } : undefined
+    }
     default:
       return undefined
   }
