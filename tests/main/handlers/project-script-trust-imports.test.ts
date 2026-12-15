@@ -9,7 +9,7 @@
  * quietly testing nothing.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -349,6 +349,45 @@ describe('Postman v3 folder and zip', () => {
       ]),
     )
     expectImported(await call('import:postmanFolder', { projectId: p, handle, folderId: null }))
+    expect(scriptsIn(p)).toBe(0)
+    expect(await blocked(p)).toBe(false)
+  })
+})
+
+describe('Bruno collection (issue #355)', () => {
+  const pickBruno = async (path: string, kind: 'file' | 'folder'): Promise<string> => {
+    pick.open = path
+    const r = await call<{ handle: string }>('import:bruno:pick', { kind })
+    pick.open = null
+    expect(r.success, r.error).toBe(true)
+    return r.data!.handle
+  }
+
+  it('a Bruno folder with scripts marks the project', async () => {
+    const p = existingProject()
+    const handle = await pickBruno(join(FIX, 'bruno/bru'), 'folder')
+    expectImported(await call('import:bruno', { projectId: p, handle, folderId: null }))
+    expect(scriptsIn(p)).toBeGreaterThan(0)
+    expect(await blocked(p)).toBe(true)
+  })
+
+  it('a Bruno JSON export with scripts marks the project', async () => {
+    const p = existingProject()
+    const handle = await pickBruno(join(FIX, 'bruno/bruno-shop.bruno.json'), 'file')
+    expectImported(await call('import:bruno', { projectId: p, handle, folderId: null }))
+    expect(scriptsIn(p)).toBeGreaterThan(0)
+    expect(await blocked(p)).toBe(true)
+  })
+
+  it('a Bruno folder whose assertions all became Tests-tab rows does not', async () => {
+    const p = existingProject()
+    const folder = join(tmp, `bruno-${randomUUID()}`)
+    mkdirSync(folder)
+    writeFileSync(join(folder, 'bruno.json'), text('bruno/bru/bruno.json'))
+    writeFileSync(join(folder, 'ping.bru'), text('bruno/bru/ping.bru'))
+    const handle = await pickBruno(folder, 'folder')
+    expectImported(await call('import:bruno', { projectId: p, handle, folderId: null }))
+    expect(rowsOf(p)).toBe(2)
     expect(scriptsIn(p)).toBe(0)
     expect(await blocked(p)).toBe(false)
   })
@@ -773,6 +812,7 @@ describe('no import channel is left unclassified', () => {
     'import:openApi',
     'import:postman',
     'import:postmanFolder',
+    'import:bruno',
     'import:har',
     'import:insomnia',
     'import:curl',
@@ -795,6 +835,9 @@ describe('no import channel is left unclassified', () => {
     // handle; `import:wsdl` (wrapped) writes the rows.
     'import:wsdl:pick': 'reads a file / folder / zip; writes no row',
     'import:wsdl:inspect': 'previews a pick; writes no row',
+    // Issue #355: a Bruno folder / zip / export file is read behind a one-time
+    // handle; `import:bruno` (wrapped) writes the rows.
+    'import:bruno:pick': 'reads a folder / zip / file; writes no row',
     'import:postmanEnvironment': 'variables only',
     'import:insomniaEnvironment': 'variables only',
   }

@@ -96,6 +96,12 @@ import {
 import { readV3Folder, V3InputError } from '../import/postman/v3'
 import { importPickedPostman, readPostmanArchive } from '../import/postman/archive'
 import { checkArchiveSize } from '../import/archive/zip'
+import {
+  BRUNO_FILE_FILTERS,
+  BRUNO_FOLDER_DIALOG_TITLE,
+  importPickedBruno,
+  pickBruno,
+} from '../import/bruno'
 import { isZipMagic } from '../../shared/postman-detect'
 import { authToPostmanParts } from '../export/postman-v3/auth'
 import { exportedProjectVariables } from '../export/project-variables'
@@ -608,6 +614,43 @@ export function registerImportExportHandlers(): void {
           importPickedPostman(payload.projectId, picked.content, payload.folderId ?? null, {
             apisTree: true,
           }),
+        )
+        return { success: true, data: result }
+      } catch (e) {
+        return { success: false, error: importErrorText(e) }
+      }
+    },
+  )
+
+  // ─── Bruno collection (issue #355) ───────────────────────────
+  // Same shape as the local WSDL import: main shows the dialog (a folder, or a
+  // .zip / Bruno JSON / OpenCollection YAML file), reads and parses the whole
+  // collection NOW (errors show before the destination step) and returns a
+  // one-time handle + summary; `import:bruno` takes only the handle.
+  ipcMain.handle('import:bruno:pick', async (_event, request?: { kind?: 'file' | 'folder' }) => {
+    try {
+      const kind = request?.kind === 'folder' ? 'folder' : 'file'
+      const result = await dialog.showOpenDialog(
+        kind === 'folder'
+          ? {
+              title: BRUNO_FOLDER_DIALOG_TITLE[await promptLocale()],
+              properties: ['openDirectory'],
+            }
+          : openFileDialogOptions({ properties: ['openFile'], filters: BRUNO_FILE_FILTERS }),
+      )
+      if (result.canceled || result.filePaths.length === 0) return { success: true, data: null }
+      return { success: true, data: await pickBruno(result.filePaths[0], kind) }
+    } catch (e) {
+      return { success: false, error: importErrorText(e) }
+    }
+  })
+
+  ipcMain.handle(
+    'import:bruno',
+    async (_event, payload: { projectId: string; handle: string; folderId?: string | null }) => {
+      try {
+        const result = await withProjectImportCheck(payload.projectId, () =>
+          importPickedBruno(payload.projectId, payload.handle, payload.folderId ?? null),
         )
         return { success: true, data: result }
       } catch (e) {

@@ -11,11 +11,12 @@
 
 import { startsWithCurl } from '../../shared/curl'
 import { classifyPostmanDocument, classifyPostmanText } from '../../shared/postman-detect'
+import { classifyBrunoDocument } from '../../shared/bruno-import'
 
 /**
  * Inspect a content snippet (and optional file path) and return a
  * coarse format bucket: `wsdl` | `soapui` | `proto` | `raml` | `openapi`
- * | `postman` | `insomnia` | `curl` | `har` | generic `json` | `xml` —
+ * | `postman` | `insomnia` | `bruno` | `curl` | `har` | generic `json` | `xml` —
  * or `null` if nothing matches.
  *
  * Pure / browser-safe. No DOM, no network.
@@ -61,6 +62,9 @@ export function detectImportFormat(content: string, filePath?: string | null): s
 
   // YAML-style OpenAPI/Swagger (no JSON braces)
   if (/^(openapi|swagger)\s*:/m.test(head)) return 'openapi'
+
+  // Bruno's OpenCollection YAML (a single-file export or a folder's root file, issue #355).
+  if (/^opencollection\s*:/m.test(head)) return 'bruno'
 
   // Postman v3 YAML (`$kind: collection` / `$kind: http-request` …) — routed
   // to the Postman importer: a single file of a v3 folder is answered with a
@@ -109,6 +113,9 @@ export function detectImportFormat(content: string, filePath?: string | null): s
         // HAR — log.entries
         const log = obj.log as Record<string, unknown> | undefined
         if (log && Array.isArray(log.entries)) return 'har'
+        // Bruno JSON collection export / OpenCollection as JSON (issue #355) —
+        // the shared classifier main's Bruno reader uses.
+        if (classifyBrunoDocument(obj)) return 'bruno'
         return 'json'
       }
       if (Array.isArray(parsed)) return 'json'
@@ -143,6 +150,7 @@ export function checkTypeMismatch(
     // Apinizer import card (both route to importPostman).
     postman: ['postman', 'apinizer'],
     insomnia: ['insomnia'],
+    bruno: ['bruno'],
     curl: ['curl'],
     native: ['native'],
     har: ['har'], // HAR now has its own import card
@@ -164,6 +172,7 @@ export function checkTypeMismatch(
     postman: 'Postman',
     apinizer: 'Apinizer',
     insomnia: 'Insomnia',
+    bruno: 'Bruno',
     curl: 'cURL',
     raml: 'RAML',
     wsdl: 'WSDL',

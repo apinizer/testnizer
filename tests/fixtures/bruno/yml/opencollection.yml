@@ -1,0 +1,70 @@
+opencollection: 1.0.0
+
+info:
+  name: Bruno Shop
+  version: "1"
+config:
+  proxy:
+    inherit: false
+    config:
+      protocol: http
+      hostname: proxy.shop.test
+      port: 3128
+  clientCertificates:
+    - domain: secure.shop.test
+      type: pem
+      certificateFilePath: certs/client.pem
+      privateKeyFilePath: certs/client.key
+
+request:
+  headers:
+    - name: X-Client
+      value: testnizer-fixture
+    - name: X-Debug
+      value: "1"
+      disabled: true
+  auth:
+    type: bearer
+    token: "{{token}}"
+  variables:
+    - name: apiVersion
+      value: v2
+  actions:
+    - type: set-variable
+      phase: after-response
+      selector:
+        expression: res.status
+        method: jsonq
+      variable:
+        name: lastStatus
+        scope: runtime
+  scripts:
+    - type: before-request
+      code: bru.setVar("collectionPre", "1");
+    - type: after-response
+      code: bru.setVar("collectionPost", "1");
+    - type: tests
+      code: |-
+        test("collection test", function () {
+          expect(res.status).to.be.a("number");
+        });
+
+docs:
+  content: |-
+    # Bruno Shop
+
+    The fixture collection of the Bruno import tests.
+  type: text/markdown
+bundled: false
+extensions:
+  bruno:
+    ignore:
+      - node_modules
+      - .git
+      - drafts
+    presets:
+      request:
+        type: http
+        url: "{{baseUrl}}"
+    scripts:
+      flow: sandwich

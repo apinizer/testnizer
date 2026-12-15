@@ -1,0 +1,40 @@
+headers {
+  X-Client: testnizer-fixture
+  ~X-Debug: 1
+}
+
+auth {
+  mode: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+vars:pre-request {
+  apiVersion: v2
+}
+
+vars:post-response {
+  lastStatus: res.status
+}
+
+script:pre-request {
+  bru.setVar("collectionPre", "1");
+}
+
+script:post-response {
+  bru.setVar("collectionPost", "1");
+}
+
+tests {
+  test("collection test", function () {
+    expect(res.status).to.be.a("number");
+  });
+}
+
+docs {
+  # Bruno Shop
+  
+  The fixture collection of the Bruno import tests.
+}

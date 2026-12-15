@@ -1,0 +1,11 @@
+info:
+  name: Say hello
+  type: grpc
+  seq: 1
+
+grpc:
+  url: localhost:50051
+  method: /helloworld.Greeter/SayHello
+  message:
+    - title: message 1
+      message: '{"name": "x"}'

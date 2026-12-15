@@ -1,0 +1,15 @@
+meta {
+  name: SPARQL body
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/sparql
+  body: sparql
+  auth: none
+}
+
+body:sparql {
+  SELECT ?s WHERE { ?s ?p ?o } LIMIT 1
+}

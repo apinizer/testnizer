@@ -1,0 +1,27 @@
+meta {
+  name: Products query
+  type: graphql
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/graphql
+  body: graphql
+  auth: inherit
+}
+
+body:graphql {
+  query Products($first: Int) {
+    products(first: $first) { id name }
+  }
+}
+
+body:graphql:vars {
+  {
+    "first": 5
+  }
+}
+
+assert {
+  res.status: eq 200
+}

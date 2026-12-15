@@ -1,0 +1,33 @@
+meta {
+  name: Form body
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/login
+  body: formUrlEncoded
+  auth: oauth2
+}
+
+auth:oauth2 {
+  grant_type: password
+  access_token_url: {{authUrl}}/token
+  refresh_token_url: 
+  username: {{user}}
+  password: {{pass}}
+  client_id: {{clientId}}
+  client_secret: {{clientSecret}}
+  scope: 
+  credentials_placement: body
+  credentials_id: credentials
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: false
+}
+
+body:form-urlencoded {
+  user: {{user}}
+  ~remember: true
+}

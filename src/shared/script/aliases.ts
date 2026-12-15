@@ -63,6 +63,10 @@ export function buildBruno(ctx: ScriptHostContext): {
     setVar: (k: string, v: unknown) => pm.variables.set(k, v),
     hasVar: (k: string) => pm.variables.has(k),
     deleteVar: (k: string) => pm.variables.unset(k),
+    // Request / folder variables: an imported Bruno collection writes them
+    // with `pm.variables.set` (issue #355), so they are read from there.
+    getRequestVar: (k: string) => pm.variables.get(k),
+    getFolderVar: (k: string) => pm.variables.get(k),
     // scoped vars
     getCollectionVar: (k: string) => pm.collectionVariables.get(k),
     setCollectionVar: (k: string, v: unknown) => pm.collectionVariables.set(k, v),

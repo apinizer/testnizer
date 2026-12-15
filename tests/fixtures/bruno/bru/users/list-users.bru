@@ -1,0 +1,54 @@
+meta {
+  name: List users
+  type: http
+  seq: 1
+  tags: [
+    smoke
+    users
+  ]
+}
+
+get {
+  url: {{baseUrl}}/users?limit=10
+  body: none
+  auth: inherit
+}
+
+params:query {
+  limit: 10
+  ~offset: 0
+}
+
+headers {
+  Accept: application/json
+  ~X-Trace: on
+}
+
+vars:pre-request {
+  page: 1
+}
+
+vars:post-response {
+  firstId: res.body[0].id
+}
+
+assert {
+  res.status: eq 200
+}
+
+script:pre-request {
+  const util = require('./lib/util.js');
+  bru.setVar("page", bru.getRequestVar("page"));
+  await bru.runRequest("users/get-user");
+}
+
+script:post-response {
+  bru.setEnvVar("lastList", String(res.getStatus()));
+}
+
+settings {
+  encodeUrl: true
+  timeout: 5000
+  followRedirects: false
+  maxRedirects: 3
+}

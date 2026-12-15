@@ -266,6 +266,29 @@ async function sendWsdlFile(text: string): Promise<unknown> {
   })
 }
 
+/**
+ * A Bruno single file (issue #355) reaches main the same way: a file picked in
+ * main's dialog (`import:bruno:pick`), then the one-time handle to `import:bruno`.
+ */
+async function sendBrunoFile(text: string): Promise<unknown> {
+  const dir = fs.mkdtempSync(join(work, 'bruno-'))
+  const file = join(dir, 'collection.json')
+  fs.writeFileSync(file, text)
+  dialogCalls.pick = file
+  const picked = (await harness.invoke('import:bruno:pick', { kind: 'file' })) as {
+    success: boolean
+    data?: { handle: string } | null
+  }
+  if (!picked.success || !picked.data) return picked
+  return harness.invoke('import:bruno', { projectId, handle: picked.data.handle })
+}
+
+const brunoRequest = (name: string, url: string, extra: Record<string, unknown> = {}) => ({
+  type: 'http',
+  name,
+  request: { method: 'GET', url, headers: [], params: [], body: { mode: 'none' }, ...extra },
+})
+
 const openApiElsewhere = (): string =>
   JSON.stringify({
     ...OPENAPI_HEAD,
@@ -567,6 +590,60 @@ const FORMATS: Format[] = [
     send: (content) => harness.invoke('import:raml', { projectId, content }),
   },
   {
+    name: 'Bruno',
+    channel: 'import:bruno',
+    cards: ['bruno'],
+    yaml: true,
+    valid: () =>
+      fs.readFileSync(join(__dirname, '../../fixtures/bruno/bruno-shop.bruno.json'), 'utf-8'),
+    yamlHead: 'opencollection: 1.0.0\ninfo: {name: X}\nbundled: true\nitems: []\n',
+    deep: (d) => `{"version":"1","name":"X","items":${d}}`,
+    brokenInside: () => [
+      JSON.stringify({
+        version: '1',
+        name: 'X',
+        items: [brunoRequest('ok', 'http://x/a'), null, { name: 'bad', request: 5 }],
+      }),
+      JSON.stringify({
+        version: '1',
+        name: 'X',
+        items: [
+          brunoRequest('ok', 'http://x/a'),
+          { type: 'folder', name: 'F', items: 5, root: 5 },
+          brunoRequest('odd', 'http://x/b', { headers: 5, params: [null], body: 5, auth: 5 }),
+          { type: 'grpc', name: 'g' },
+        ],
+      }),
+      JSON.stringify({
+        opencollection: '1.0.0',
+        info: { name: 'X' },
+        bundled: true,
+        items: [
+          { info: { name: 'ok', type: 'http' }, http: { method: 'GET', url: 'http://x/a' } },
+          5,
+        ],
+      }),
+    ],
+    elsewhere: () =>
+      JSON.stringify({
+        version: '1',
+        name: 'X',
+        items: [
+          brunoRequest('r', `${serverUrl}/x`, {
+            body: { mode: 'file', file: [{ filePath: canaryFile, selected: true }] },
+          }),
+          brunoRequest('m', `${serverUrl}/y`, {
+            body: {
+              mode: 'multipartForm',
+              multipartForm: [{ name: 'f', type: 'file', value: [canaryFile], enabled: true }],
+            },
+            script: { req: `require('${canaryFile}')` },
+          }),
+        ],
+      }),
+    send: sendBrunoFile,
+  },
+  {
     name: 'Project file',
     channel: 'save:importProjectFromContent',
     cards: ['native'],
@@ -810,6 +887,8 @@ const NOT_CONTENT_CHANNELS = new Set([
   // Issue #339: a dialog + a one-time handle (bad sources: wsdl-local-import-339.test.ts).
   'import:wsdl:pick',
   'import:wsdl:inspect',
+  // Issue #355: the dialog half of the Bruno row (its handle goes to `import:bruno`).
+  'import:bruno:pick',
   'save:importProject',
 ])
 
@@ -913,6 +992,7 @@ describe('a failure halfway leaves the project as it was', () => {
     'proto',
     'SoapUI',
     'RAML',
+    'Bruno',
   ]
 
   it.each(ENDPOINT_FORMATS)('%s', async (name) => {

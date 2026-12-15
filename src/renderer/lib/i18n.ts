@@ -1182,6 +1182,87 @@ const translations: Record<Locale, Record<string, string>> = {
       'Insomnia base environment "{name}": kept as written, Testnizer cannot evaluate these Insomnia templates: {templates}. Replace them with a value or a pre-request script.',
     'importWarning.openApiCookieApiKey':
       'Security scheme "{scheme}": the API key "{name}" goes in a cookie, which API Key auth cannot send. Requests that use it were imported without auth; add the cookie as a Cookie header.',
+    'importWarning.brunoRequestSkipped': '"{name}": {kind} requests are not imported.',
+    'importWarning.brunoNotImported': 'Found in the collection and not imported: {files}.',
+    'importWarning.brunoSymlink': '"{path}" is a symbolic link and was not followed.',
+    'importWarning.brunoUnreadable': '"{path}" could not be read and was skipped: {detail}',
+    'importWarning.brunoOtherFormat':
+      'The collection is written in {format} files ({marker}); files in the other Bruno format were skipped: {files}.',
+    'importWarning.brunoDotEnv':
+      '"{path}" was not read: Testnizer does not import .env files. Define its values as environment or project variables.',
+    'importWarning.brunoProcessEnv':
+      'process.env references were kept as text: {names}. Define these values as environment or project variables.',
+    'importWarning.brunoAuthUnsupported':
+      '"{name}": {type} authentication is not supported by Testnizer; imported as "No auth". Set it up again in the Auth tab.',
+    'importWarning.brunoAuthNotCarried':
+      '"{name}": {type} settings Testnizer has no field for were not imported: {fields}.',
+    'importWarning.brunoOauth2Browser':
+      '"{name}": the OAuth 2.0 "{grant}" grant signs in through a browser; its settings were imported, paste an access token in the Auth tab to send.',
+    'importWarning.brunoBodyFiles':
+      '"{name}": the body reads files relative to the Bruno collection ({files}). Set Project Settings → Working directory to the collection folder so Send and Run find them.',
+    'importWarning.brunoFileOutside':
+      '"{name}": the body file "{path}" is outside the Bruno collection folder.',
+    'importWarning.brunoFileBodyChoice':
+      '"{name}": the file body lists {count} files; only the selected one ({file}) was imported.',
+    'importWarning.brunoPartContentType':
+      '"{name}": per-field content types of multipart fields were not imported ({fields}).',
+    'importWarning.brunoSparql':
+      '"{name}": the SPARQL body was imported as a text body with a "Content-Type: application/sparql-query" header.',
+    'importWarning.brunoBodyMode':
+      '"{name}": body mode "{mode}" is not supported; imported without a body.',
+    'importWarning.brunoGraphqlMethod':
+      '"{name}": the GraphQL request used {method}; Testnizer sends GraphQL requests as POST.',
+    'importWarning.brunoSettingsNotCarried':
+      '"{name}": request settings Testnizer does not have were not imported: {settings}.',
+    'importWarning.brunoAssertionsScript':
+      '"{name}": assertions with no Tests-tab equivalent ({count}) were added to the post-response script as test() checks.',
+    'importWarning.brunoPreVars':
+      '"{name}": pre-request variables ({names}) were added to the top of its pre-request script.',
+    'importWarning.brunoPostVars':
+      '"{name}": post-response variables ({names}) were added to its post-response script. They last for that Send and for the rest of a Run; use pm.environment.set to keep a value between Sends.',
+    'importWarning.brunoCollectionHeaders':
+      'Collection headers ({names}) were copied onto every request (Testnizer projects have no headers).',
+    'importWarning.brunoFolderHeaders':
+      '"{name}": folder headers ({names}) were copied onto every request in the folder (Testnizer folders have no headers).',
+    'importWarning.brunoDocsNotImported':
+      'Docs were not imported (Testnizer folders have no description field): {names}.',
+    'importWarning.brunoCollectionDocsKept':
+      'The collection docs were not imported: the project already has a description.',
+    'importWarning.brunoProxy':
+      "The collection's proxy settings were not imported; set the proxy in Project Settings.",
+    'importWarning.brunoClientCerts':
+      'Client certificates ({domains}) were not imported; add them in Settings → Certificates.',
+    'importWarning.brunoConfigNotCarried':
+      'Collection settings Testnizer does not use were not imported: {keys}.',
+    'importWarning.brunoScriptOrder':
+      "Bruno runs folder and collection post-response scripts and tests after the request's own; Testnizer runs them before it (project → folder → request).",
+    'importWarning.brunoScriptApi':
+      '"{name}": the script calls Bruno functions Testnizer does not have: {calls}.',
+    'importWarning.brunoGraphqlAuth':
+      '"{name}": GraphQL requests send credentials as headers; its {type} authentication was not imported. Add it as a header.',
+    'importWarning.brunoGraphqlAuthHeader':
+      'GraphQL requests have no Auth tab; their auth was added as a header or query parameter: {names}.',
+    'importWarning.brunoLocalRequire':
+      '"{name}": the script loads files of the collection with require ({modules}); Testnizer scripts cannot load local files.',
+    'importWarning.brunoExamples': '"{name}": saved examples were not imported ({count}).',
+    'importWarning.brunoTags': 'Tags were not imported (Testnizer has no tags): {tags}.',
+    'importWarning.brunoSecretsEmpty':
+      'Environment "{name}": secret variables ({names}) were imported empty; Bruno keeps their values on the machine that set them. Enter them again.',
+    'importWarning.brunoEnvNotActive':
+      'Environment "{name}" was imported but "{active}" is the active environment; select "{name}" to use its variables.',
+    'import.brunoFolder.label': 'Import a Bruno collection folder',
+    'import.brunoFolder.button': 'Import folder…',
+    'import.brunoFolder.hint':
+      'The folder that holds bruno.json (.bru files) or opencollection.yml (YAML files).',
+    'import.brunoFileHint':
+      'A .zip of a collection folder, a Bruno collection export (JSON) or an OpenCollection single file (YAML).',
+    'import.bruno.collection': 'Collection "{name}"',
+    'import.bruno.requestCountOne': '{count} request',
+    'import.bruno.requestCount': '{count} requests',
+    'import.bruno.folderCountOne': '{count} folder',
+    'import.bruno.folderCount': '{count} folders',
+    'import.bruno.environmentCountOne': '{count} environment',
+    'import.bruno.environmentCount': '{count} environments',
     'import.envNote.title': 'Postman {kind} file',
     'import.envNote.body': 'It is imported as a project environment — no folder is created.',
     'import.envNote.bodyGlobals':
@@ -6399,6 +6480,87 @@ const translations: Record<Locale, Record<string, string>> = {
       'Insomnia temel ortamı "{name}": Testnizer bu Insomnia şablonlarını işleyemediği için olduğu gibi bırakıldı: {templates}. Bunların yerine bir değer yazın ya da bir ön istek betiği kullanın.',
     'importWarning.openApiCookieApiKey':
       'Güvenlik şeması "{scheme}": "{name}" API anahtarı bir çerezle gönderiliyor, API Anahtarı yetkilendirmesi ise çerez gönderemiyor. Bu şemayı kullanan istekler yetkilendirme olmadan içe aktarıldı; çerezi bir Cookie başlığı olarak ekleyin.',
+    'importWarning.brunoRequestSkipped': '"{name}": {kind} istekleri içe aktarılmaz.',
+    'importWarning.brunoNotImported': 'Koleksiyonda bulunan ve içe aktarılmayanlar: {files}.',
+    'importWarning.brunoSymlink': '"{path}" bir sembolik bağlantı; izlenmedi.',
+    'importWarning.brunoUnreadable': '"{path}" okunamadı ve atlandı: {detail}',
+    'importWarning.brunoOtherFormat':
+      'Koleksiyon {format} dosyalarıyla yazılmış ({marker}); diğer Bruno biçimindeki dosyalar atlandı: {files}.',
+    'importWarning.brunoDotEnv':
+      '"{path}" okunmadı: Testnizer .env dosyalarını içe aktarmaz. Değerlerini ortam ya da proje değişkeni olarak tanımlayın.',
+    'importWarning.brunoProcessEnv':
+      'process.env başvuruları metin olarak bırakıldı: {names}. Bu değerleri ortam ya da proje değişkeni olarak tanımlayın.',
+    'importWarning.brunoAuthUnsupported':
+      '"{name}": {type} yetkilendirmesini Testnizer desteklemiyor; "Yetkilendirme yok" olarak içe aktarıldı. Auth sekmesinde yeniden ayarlayın.',
+    'importWarning.brunoAuthNotCarried':
+      '"{name}": Testnizer\'da karşılığı olmayan {type} ayarları içe aktarılmadı: {fields}.',
+    'importWarning.brunoOauth2Browser':
+      '"{name}": OAuth 2.0 "{grant}" akışı tarayıcıda oturum açar; ayarları içe aktarıldı, göndermek için Auth sekmesine bir erişim belirteci yapıştırın.',
+    'importWarning.brunoBodyFiles':
+      '"{name}": gövde, Bruno koleksiyonuna göreli dosyaları okuyor ({files}). Send ve Run bulabilsin diye Proje Ayarları → Çalışma dizinini koleksiyon klasörü yapın.',
+    'importWarning.brunoFileOutside':
+      '"{name}": "{path}" gövde dosyası Bruno koleksiyon klasörünün dışında.',
+    'importWarning.brunoFileBodyChoice':
+      '"{name}": dosya gövdesinde {count} dosya var; yalnız seçili olan ({file}) içe aktarıldı.',
+    'importWarning.brunoPartContentType':
+      '"{name}": çok parçalı alanların alan başına içerik türleri içe aktarılmadı ({fields}).',
+    'importWarning.brunoSparql':
+      '"{name}": SPARQL gövdesi "Content-Type: application/sparql-query" başlığıyla metin gövdesi olarak içe aktarıldı.',
+    'importWarning.brunoBodyMode':
+      '"{name}": "{mode}" gövde türü desteklenmiyor; gövdesiz içe aktarıldı.',
+    'importWarning.brunoGraphqlMethod':
+      '"{name}": GraphQL isteği {method} kullanıyordu; Testnizer GraphQL isteklerini POST ile gönderir.',
+    'importWarning.brunoSettingsNotCarried':
+      '"{name}": Testnizer\'da olmayan istek ayarları içe aktarılmadı: {settings}.',
+    'importWarning.brunoAssertionsScript':
+      '"{name}": Tests sekmesinde karşılığı olmayan doğrulamalar ({count}) yanıt sonrası betiğe test() kontrolleri olarak eklendi.',
+    'importWarning.brunoPreVars':
+      '"{name}": istek öncesi değişkenler ({names}) istek öncesi betiğin başına eklendi.',
+    'importWarning.brunoPostVars':
+      '"{name}": yanıt sonrası değişkenler ({names}) yanıt sonrası betiğe eklendi. O Send boyunca ve bir Run\'ın geri kalanında geçerlidir; bir değeri Send\'ler arasında tutmak için pm.environment.set kullanın.',
+    'importWarning.brunoCollectionHeaders':
+      'Koleksiyon başlıkları ({names}) her isteğe kopyalandı (Testnizer projelerinde başlık yok).',
+    'importWarning.brunoFolderHeaders':
+      '"{name}": klasör başlıkları ({names}) klasördeki her isteğe kopyalandı (Testnizer klasörlerinde başlık yok).',
+    'importWarning.brunoDocsNotImported':
+      'Belgeler içe aktarılmadı (Testnizer klasörlerinde açıklama alanı yok): {names}.',
+    'importWarning.brunoCollectionDocsKept':
+      'Koleksiyon belgeleri içe aktarılmadı: projenin zaten bir açıklaması var.',
+    'importWarning.brunoProxy':
+      "Koleksiyonun proxy ayarları içe aktarılmadı; proxy'yi Proje Ayarlarında ayarlayın.",
+    'importWarning.brunoClientCerts':
+      "İstemci sertifikaları ({domains}) içe aktarılmadı; Ayarlar → Sertifikalar'dan ekleyin.",
+    'importWarning.brunoConfigNotCarried':
+      "Testnizer'ın kullanmadığı koleksiyon ayarları içe aktarılmadı: {keys}.",
+    'importWarning.brunoScriptOrder':
+      'Bruno klasör ve koleksiyon yanıt sonrası betiklerini ve testlerini isteğin kendi betiğinden sonra çalıştırır; Testnizer önce çalıştırır (proje → klasör → istek).',
+    'importWarning.brunoScriptApi':
+      '"{name}": betik Testnizer\'da olmayan Bruno fonksiyonlarını çağırıyor: {calls}.',
+    'importWarning.brunoGraphqlAuth':
+      '"{name}": GraphQL istekleri kimlik bilgilerini başlık olarak gönderir; {type} yetkilendirmesi içe aktarılmadı. Başlık olarak ekleyin.',
+    'importWarning.brunoGraphqlAuthHeader':
+      'GraphQL isteklerinde Auth sekmesi yok; yetkilendirmeleri başlık ya da sorgu parametresi olarak eklendi: {names}.',
+    'importWarning.brunoLocalRequire':
+      '"{name}": betik koleksiyondaki dosyaları require ile yüklüyor ({modules}); Testnizer betikleri yerel dosya yükleyemez.',
+    'importWarning.brunoExamples': '"{name}": kayıtlı örnekler içe aktarılmadı ({count}).',
+    'importWarning.brunoTags': "Etiketler içe aktarılmadı (Testnizer'da etiket yok): {tags}.",
+    'importWarning.brunoSecretsEmpty':
+      '"{name}" ortamı: gizli değişkenler ({names}) boş içe aktarıldı; Bruno bu değerleri onları giren makinede tutar. Yeniden girin.',
+    'importWarning.brunoEnvNotActive':
+      '"{name}" ortamı içe aktarıldı ama etkin ortam "{active}"; değişkenlerini kullanmak için "{name}" ortamını seçin.',
+    'import.brunoFolder.label': 'Bruno koleksiyon klasörü içe aktar',
+    'import.brunoFolder.button': 'Klasör içe aktar…',
+    'import.brunoFolder.hint':
+      'bruno.json (.bru dosyaları) ya da opencollection.yml (YAML dosyaları) içeren klasör.',
+    'import.brunoFileHint':
+      'Koleksiyon klasörünün .zip arşivi, Bruno koleksiyon dışa aktarımı (JSON) ya da OpenCollection tek dosyası (YAML).',
+    'import.bruno.collection': '"{name}" koleksiyonu',
+    'import.bruno.requestCountOne': '{count} istek',
+    'import.bruno.requestCount': '{count} istek',
+    'import.bruno.folderCountOne': '{count} klasör',
+    'import.bruno.folderCount': '{count} klasör',
+    'import.bruno.environmentCountOne': '{count} ortam',
+    'import.bruno.environmentCount': '{count} ortam',
     'import.envNote.title': 'Postman {kind} dosyası',
     'import.envNote.body': 'Proje ortamı olarak içe aktarılır — klasör oluşturulmaz.',
     'import.envNote.bodyGlobals':

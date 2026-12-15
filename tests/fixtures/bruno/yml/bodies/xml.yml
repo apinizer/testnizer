@@ -1,0 +1,23 @@
+info:
+  name: XML body
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/items.xml"
+  body:
+    type: xml
+    data: <item><name>Widget</name></item>
+  auth:
+    type: ntlm
+    username: "{{ntUser}}"
+    password: "{{ntPass}}"
+    domain: CORP
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

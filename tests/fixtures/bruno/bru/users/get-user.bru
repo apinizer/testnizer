@@ -1,0 +1,39 @@
+meta {
+  name: Get user
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/users/:id
+  body: none
+  auth: apikey
+}
+
+params:path {
+  id: 42
+}
+
+auth:apikey {
+  key: X-Api-Key
+  value: {{apiKey}}
+  placement: header
+}
+
+assert {
+  res.headers['content-type']: contains "json"
+  res.body.id: isDefined
+  res.body.name: eq "Ada"
+  res.responseTime: lt 2000
+  res.status: between 200, 299
+  res("name"): isString
+  ~res.body.email: isDefined
+  res.body.age: gte 18
+  res.body.role: in admin, user
+}
+
+tests {
+  test("has a name", function () {
+    expect(res.getBody().name).to.be.a("string");
+  });
+}

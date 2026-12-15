@@ -1,0 +1,28 @@
+info:
+  name: Users
+  type: folder
+  seq: 2
+
+request:
+  headers:
+    - name: X-Folder
+      value: users
+  auth:
+    type: basic
+    username: "{{user}}"
+    password: "{{pass}}"
+  variables:
+    - name: folderVar
+      value: f1
+  scripts:
+    - type: before-request
+      code: bru.setVar("folderPre", "1");
+    - type: tests
+      code: |-
+        test("users folder test", function () {
+          expect(res.status).to.be.below(500);
+        });
+
+docs:
+  content: User endpoints.
+  type: text/markdown

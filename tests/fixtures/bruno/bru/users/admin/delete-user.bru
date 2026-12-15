@@ -1,0 +1,20 @@
+meta {
+  name: Delete user
+  type: http
+  seq: 1
+}
+
+delete {
+  url: {{baseUrl}}/users/:id
+  body: none
+  auth: digest
+}
+
+params:path {
+  id: 7
+}
+
+auth:digest {
+  username: admin
+  password: {{adminPass}}
+}

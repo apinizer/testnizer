@@ -1,0 +1,18 @@
+info:
+  name: SPARQL body
+  type: http
+  seq: 7
+
+http:
+  method: POST
+  url: "{{baseUrl}}/sparql"
+  body:
+    type: sparql
+    data: SELECT ?s WHERE { ?s ?p ?o } LIMIT 1
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

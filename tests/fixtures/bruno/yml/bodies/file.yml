@@ -1,0 +1,28 @@
+info:
+  name: File body
+  type: http
+  seq: 6
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/blob"
+  body:
+    type: file
+    data:
+      - filePath: files/avatar.png
+        contentType: image/png
+        selected: true
+      - filePath: files/old.png
+        contentType: image/png
+        selected: false
+  auth:
+    type: wsse
+    username: "{{user}}"
+    password: "{{pass}}"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

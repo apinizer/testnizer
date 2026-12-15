@@ -1,0 +1,6 @@
+name: Prod
+variables:
+  - name: baseUrl
+    value: https://shop.example.test
+  - name: token
+    value: prod-token

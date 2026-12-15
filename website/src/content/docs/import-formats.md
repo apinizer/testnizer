@@ -1,11 +1,11 @@
 ---
 title: Import & export
-description: Bring your existing collections from Postman, Insomnia, OpenAPI, Swagger, cURL, WSDL, .proto, RAML, SoapUI, and HAR.
+description: Bring your existing collections from Postman, Insomnia, Bruno, OpenAPI, Swagger, cURL, WSDL, .proto, RAML, SoapUI, and HAR.
 order: 1
 section: Guides
 ---
 
-Testnizer accepts ten input formats and exports to six. Imports are designed for
+Testnizer accepts eleven input formats and exports to six. Imports are designed for
 **lossless round-trip** for the documented surface — including pre-/post-scripts
 and collection variables, not just the URL and method.
 
@@ -17,6 +17,7 @@ and collection variables, not just the URL and method.
 | **Swagger 2.0** | ✓ | — | Read-only; export emits OpenAPI 3.0.3 |
 | **Postman** (v1, v2.0, v2.1, v3) | ✓ | ✓ | Auto-detected. Export is v2.1 or v3 (folder / JSON). Also environments, globals, a Postman data export and `.zip` archives |
 | **Insomnia v4 / v5** | ✓ | ✓ | Form-data file fields, base environment → Globals, script shim |
+| **Bruno** | ✓ | — | `.bru` and OpenCollection YAML folders, a `.zip` of either, the JSON export and the single YAML file |
 | **cURL** | ✓ | ✓ | bash, Windows CMD and PowerShell commands; paste into the URL bar; multipart; ANSI-C quoting |
 | **WSDL** | ✓ | — | Multi-service, multi-port, SOAP 1.1 + 1.2 dual bindings |
 | **`.proto`** | ✓ | — | gRPC services with JSON skeleton bodies |
@@ -146,6 +147,51 @@ first definition of a key wins and later ones are reported).
   [Scripts](/docs/scripts#insomnia--bruno)
 - A project imported before 1.6.0 keeps its base environment as an ordinary
   environment; **Move to Globals** copies it over
+
+### Bruno
+
+Pick the **Bruno** card in the Import dialog and choose **Import folder…** for a
+collection folder, or a file:
+
+| What you pick | What it is |
+|---|---|
+| **Import folder…** | The folder that holds `bruno.json` (`.bru` files) or `opencollection.yml` (YAML files) |
+| A `.zip` | A zipped collection folder of either kind |
+| A `.json` file | Bruno's collection export |
+| A `.yml` / `.yaml` file | The OpenCollection single file (Share → Single File) |
+
+The folder's top file decides the format: files written in the other Bruno
+format are skipped and named in the report. The collection name is the default
+name of the folder the import creates. What you get:
+
+- Folders and requests in Bruno's order, query and path parameters, headers,
+  JSON / XML / text / form-urlencoded / multipart / file bodies (a SPARQL body
+  becomes a text body), and GraphQL requests
+- Basic, Bearer, Digest, NTLM, API key, AWS Signature v4 and OAuth 2.0 auth;
+  **inherit** becomes **Inherit from parent**. The collection's auth and scripts
+  are placed as for Postman (the import folder or the project). Other auth types
+  are imported as **No auth** and listed in the report
+- Pre-request and post-response scripts and tests run on the `bru` / `req` /
+  `res` API — see [Scripts](/docs/scripts#insomnia--bruno). An assertion with an
+  exact Tests-tab equivalent becomes a Tests row; the others become `test()`
+  checks in the post-response script, and disabled ones stay disabled
+- Request and folder variables become `pm.variables.set` lines at the top of
+  the scripts; collection variables go to the project's
+  [Globals](/docs/environments#globals). Folder and collection headers are
+  copied onto their requests
+- Environments become project environments. **Secret values are not in the
+  files** (Bruno keeps them on the computer that set them): they arrive as empty
+  secret variables, and the report names them. `{{process.env.X}}` stays as
+  text and `.env` files are not read
+- Request docs become the request description; settings such as timeout and
+  redirects are kept. Proxy, client certificate and other collection settings,
+  gRPC and WebSocket requests, saved examples and tags are not imported and are
+  listed in the report
+
+A relative file path in a body is read from **Project Settings → Working
+directory**: set it to the collection folder. The import is one transaction, a
+folder or `.zip` is untrusted input with the same rules as for Postman, and a
+collection with scripts runs no script until you allow it on this computer.
 
 ### cURL
 

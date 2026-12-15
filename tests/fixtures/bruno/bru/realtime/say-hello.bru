@@ -1,0 +1,19 @@
+meta {
+  name: Say hello
+  type: grpc
+  seq: 1
+}
+
+grpc {
+  url: localhost:50051
+  method: /helloworld.Greeter/SayHello
+  body: grpc
+  auth: none
+}
+
+body:grpc {
+  name: message 1
+  content: '''
+    {"name": "x"}
+  '''
+}

@@ -1,0 +1,32 @@
+{
+  "version": "1",
+  "name": "Bruno Shop",
+  "type": "collection",
+  "ignore": ["node_modules", ".git", "drafts"],
+  "scripts": {
+    "moduleWhitelist": ["crypto"],
+    "flow": "sandwich"
+  },
+  "proxy": {
+    "enabled": true,
+    "protocol": "http",
+    "hostname": "proxy.shop.test",
+    "port": 3128
+  },
+  "clientCertificates": {
+    "enabled": true,
+    "certs": [
+      {
+        "domain": "secure.shop.test",
+        "type": "cert",
+        "certFilePath": "certs/client.pem",
+        "keyFilePath": "certs/client.key",
+        "passphrase": ""
+      }
+    ]
+  },
+  "presets": {
+    "requestType": "http",
+    "requestUrl": "{{baseUrl}}"
+  }
+}

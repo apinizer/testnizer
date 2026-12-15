@@ -1,0 +1,36 @@
+meta {
+  name: Multipart body
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/upload
+  body: multipartForm
+  auth: oauth2
+}
+
+auth:oauth2 {
+  grant_type: authorization_code
+  callback_url: http://localhost:8080/callback
+  authorization_url: {{authUrl}}/authorize
+  access_token_url: {{authUrl}}/token
+  refresh_token_url: 
+  client_id: {{clientId}}
+  client_secret: {{clientSecret}}
+  scope: upload
+  state: 
+  pkce: true
+  credentials_placement: body
+  credentials_id: credentials
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: false
+}
+
+body:multipart-form {
+  title: Avatar
+  avatar: @file(files/avatar.png|files/avatar-2x.png) @contentType(image/png)
+  ~old: @file(files/old.png)
+}

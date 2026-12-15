@@ -1,0 +1,58 @@
+info:
+  name: Get user
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{baseUrl}}/users/:id"
+  params:
+    - name: id
+      value: "42"
+      type: path
+  auth:
+    type: apikey
+    key: X-Api-Key
+    value: "{{apiKey}}"
+    placement: header
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("has a name", function () {
+          expect(res.getBody().name).to.be.a("string");
+        });
+  assertions:
+    - expression: res.headers['content-type']
+      operator: contains
+      value: '"json"'
+    - expression: res.body.id
+      operator: isDefined
+    - expression: res.body.name
+      operator: eq
+      value: '"Ada"'
+    - expression: res.responseTime
+      operator: lt
+      value: "2000"
+    - expression: res.status
+      operator: between
+      value: 200, 299
+    - expression: res("name")
+      operator: isString
+    - expression: res.body.email
+      operator: isDefined
+      disabled: true
+    - expression: res.body.age
+      operator: gte
+      value: "18"
+    - expression: res.body.role
+      operator: in
+      value: admin, user
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

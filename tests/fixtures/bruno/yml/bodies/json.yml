@@ -1,0 +1,30 @@
+info:
+  name: JSON body
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/items"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Widget",
+        "price": 9.5
+      }
+  auth:
+    type: awsv4
+    accessKeyId: "{{awsKey}}"
+    secretAccessKey: "{{awsSecret}}"
+    sessionToken: "{{awsSession}}"
+    service: execute-api
+    region: eu-west-1
+    profileName: ""
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

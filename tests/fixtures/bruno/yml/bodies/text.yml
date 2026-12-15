@@ -1,0 +1,35 @@
+info:
+  name: Text body
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseUrl}}/notes"
+  body:
+    type: text
+    data: hello notes
+  auth:
+    type: oauth2
+    flow: client_credentials
+    accessTokenUrl: "{{authUrl}}/token"
+    credentials:
+      clientId: "{{clientId}}"
+      clientSecret: "{{clientSecret}}"
+      placement: basic_auth_header
+    scope: notes:write
+    tokenConfig:
+      id: credentials
+      placement:
+        header: Bearer
+      source: access_token
+    settings:
+      autoFetchToken: true
+      autoRefreshToken: false
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

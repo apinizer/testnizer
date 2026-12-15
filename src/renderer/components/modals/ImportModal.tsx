@@ -26,6 +26,8 @@ import {
   type PostmanFolderPickInfo,
 } from './PostmanFolderSource'
 import ImportResultPanel, { type ImportReport } from './ImportResultPanel'
+import { BrunoFolderSource, BrunoSourceSummary } from './BrunoSource'
+import type { BrunoPick } from '../../../shared/bruno-import'
 import { WsdlFolderSource, WsdlSourceSummary } from './WsdlLocalSource'
 import { useWsdlLocalSource } from './use-wsdl-local-source'
 import WsdlRootChooser from '../shared/WsdlRootChooser'
@@ -74,6 +76,9 @@ const IMPORT_FORMATS: ImportFormat[] = [
   { id: 'openapi', name: 'OpenAPI/Swagger', icon: '\uD83C\uDF3F', bg: '#e8f9f1', color: '#1a7a4a' },
   { id: 'postman', name: 'Postman', icon: '\uD83D\uDFE0', bg: '#fff0ec', color: '#f25c00' },
   { id: 'insomnia', name: 'Insomnia', icon: '\uD83D\uDFE3', bg: '#faf0ff', color: '#7c4dff' },
+  // Bruno (issue #355): a collection folder, a .zip of it, or an export file —
+  // main reads it (`import:bruno:pick`), the modal holds a one-time handle.
+  { id: 'bruno', name: 'Bruno', icon: '\uD83D\uDC36', bg: '#fff6e5', color: '#b7791f' },
   { id: 'har', name: 'HAR', icon: 'HAR', bg: '#e8f4ff', color: '#1565c0', mono: true },
   { id: 'curl', name: 'cURL', icon: 'cURL', bg: '#e8f4ff', color: '#1565c0', mono: true },
   { id: 'raml', name: 'RAML', icon: 'RAML', bg: '#e3f2fd', color: '#1976d2', mono: true },
@@ -89,6 +94,7 @@ const FILE_IMPORTABLE = [
   'openapi',
   'postman',
   'insomnia',
+  'bruno',
   'har',
   'curl',
   'raml',
@@ -217,6 +223,8 @@ export default function ImportModal() {
   // A picked Postman v3 folder (issue #276 part 2) — main holds the folder,
   // the modal only the one-time handle.
   const [pendingFolder, setPendingFolder] = useState<PostmanFolderPickInfo | null>(null)
+  // A picked Bruno collection (issue #355) — main holds it, the modal the handle.
+  const [pendingBruno, setPendingBruno] = useState<BrunoPick | null>(null)
 
   // cURL paste buffer — separate from pendingFileContent so the textarea
   // remains controlled while the user edits it. Committed into
@@ -288,6 +296,7 @@ export default function ImportModal() {
     setPendingFileName('')
     setPendingFilePath(null)
     setPendingFolder(null)
+    setPendingBruno(null)
     setProtoServerAddress('')
     setFolderMode('new')
     setNewFolderName('')
@@ -462,6 +471,8 @@ export default function ImportModal() {
   async function handleImportFile() {
     // WSDL: main reads the file (or .zip) and the schemas next to it (issue #339).
     if (selectedFormat.id === 'wsdl') return wsdlLocal.pickSource('file')
+    // Bruno: main reads the .zip / export file and keeps it (issue #355).
+    if (selectedFormat.id === 'bruno') return handlePickBruno('file')
     setImportLoading(true)
     setImportError('')
 
@@ -555,13 +566,37 @@ export default function ImportModal() {
     }
   }
 
+  /** Pick a Bruno collection folder or file (main shows the dialog and reads it). */
+  async function handlePickBruno(kind: 'file' | 'folder') {
+    setImportLoading(true)
+    setImportError('')
+    try {
+      const res = await window.api?.importExport?.pickBruno?.({ kind })
+      if (!res?.success) {
+        setImportError(res?.error || t('toast.importFailed'))
+        return
+      }
+      if (!res.data) return // dialog dismissed
+      setPendingBruno(res.data)
+      setPendingFolder(null)
+      setPendingFileContent(null)
+      setPendingFileName('')
+      setPendingFilePath(null)
+      goToFolderStep(res.data.collectionName)
+    } catch (err) {
+      setImportError((err as Error).message || t('toast.importFailed'))
+    } finally {
+      setImportLoading(false)
+    }
+  }
+
   /** Final import with folder selection (step 3) */
   async function handleFinalImport() {
     if (!activeProjectId) return
     // WSDL: the URL's parse or the local pick's handle; a Postman folder: its
     // handle; the others: pendingFileContent.
     const wsdlPick = selectedFormat.id === 'wsdl' ? wsdlLocal.importPayload() : null
-    if (!wsdlParsed && !wsdlPick && !pendingFileContent && !pendingFolder) return
+    if (!wsdlParsed && !wsdlPick && !pendingFileContent && !pendingFolder && !pendingBruno) return
     setImporting(true)
     setImportError('')
 
@@ -661,6 +696,17 @@ export default function ImportModal() {
         usedFolderHandle = true
         setPendingFolder(null)
         importResult = (await window.api?.importExport?.importPostmanFolder?.({
+          projectId: pid,
+          handle,
+          folderId,
+        })) as typeof importResult
+      } else if (fmtId === 'bruno' && pendingBruno) {
+        // A Bruno pick: the handle is single-use — a failed import needs the
+        // collection picked again.
+        const handle = pendingBruno.handle
+        usedFolderHandle = true
+        setPendingBruno(null)
+        importResult = (await window.api?.importExport?.importBruno?.({
           projectId: pid,
           handle,
           folderId,
@@ -781,7 +827,12 @@ export default function ImportModal() {
         // and — Postman collection variables and globals, issue #281 — project
         // variables (Globals). Refresh both so the selector shows the new env
         // and the next Send resolves the new variables without an app reload.
-        if (fmtId === 'postman' || fmtId === 'apinizer' || fmtId === 'insomnia') {
+        if (
+          fmtId === 'postman' ||
+          fmtId === 'apinizer' ||
+          fmtId === 'insomnia' ||
+          fmtId === 'bruno'
+        ) {
           const envStore = useEnvironmentStore.getState()
           await Promise.all([envStore.fetchEnvironments(), envStore.fetchGlobalVariables()])
         }
@@ -1089,6 +1140,20 @@ export default function ImportModal() {
                 </div>
               )}
 
+              {selectedFormat.id === 'bruno' && (
+                <>
+                  <BrunoFolderSource
+                    loading={importLoading}
+                    onPick={() => handlePickBruno('folder')}
+                  />
+                  <div className="flex items-center gap-3">
+                    <div className="h-px flex-1 bg-[var(--border)]" />
+                    <span className="text-[var(--hint)]">{t('import.or')}</span>
+                    <div className="h-px flex-1 bg-[var(--border)]" />
+                  </div>
+                </>
+              )}
+
               {selectedFormat.id === 'postman' && (
                 <>
                   <PostmanFolderSource loading={importLoading} onPick={handlePickPostmanFolder} />
@@ -1122,6 +1187,9 @@ export default function ImportModal() {
                   </button>
                   {selectedFormat.id === 'postman' && (
                     <div className="mt-1.5 text-[var(--hint)]">{t('import.postmanFileHint')}</div>
+                  )}
+                  {selectedFormat.id === 'bruno' && (
+                    <div className="mt-1.5 text-[var(--hint)]">{t('import.brunoFileHint')}</div>
                   )}
                   {selectedFormat.id === 'wsdl' && (
                     <div className="mt-1.5 text-[var(--hint)]">{t('import.wsdlFileHint')}</div>
@@ -1249,6 +1317,10 @@ export default function ImportModal() {
               )}
 
               {pendingFolder && <PostmanFolderSummary pick={pendingFolder} />}
+
+              {selectedFormat.id === 'bruno' && pendingBruno && (
+                <BrunoSourceSummary pick={pendingBruno} />
+              )}
 
               {selectedFormat.id === 'wsdl' && wsdlLocal.pick && wsdlLocal.detail && (
                 <WsdlSourceSummary pick={wsdlLocal.pick} detail={wsdlLocal.detail} />

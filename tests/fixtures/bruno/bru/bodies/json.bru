@@ -1,0 +1,27 @@
+meta {
+  name: JSON body
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/items
+  body: json
+  auth: awsv4
+}
+
+auth:awsv4 {
+  accessKeyId: {{awsKey}}
+  secretAccessKey: {{awsSecret}}
+  sessionToken: {{awsSession}}
+  service: execute-api
+  region: eu-west-1
+  profileName: 
+}
+
+body:json {
+  {
+    "name": "Widget",
+    "price": 9.5
+  }
+}

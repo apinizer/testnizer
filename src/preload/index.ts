@@ -314,6 +314,10 @@ const api = {
     pickPostmanFolder: (): Promise<unknown> => ipcRenderer.invoke('import:pickPostmanFolder'),
     importPostmanFolder: (payload: unknown): Promise<unknown> =>
       ipcRenderer.invoke('import:postmanFolder', payload),
+    pickBruno: (request: unknown): Promise<unknown> =>
+      ipcRenderer.invoke('import:bruno:pick', request),
+    importBruno: (payload: unknown): Promise<unknown> =>
+      ipcRenderer.invoke('import:bruno', payload),
     importHar: (payload: unknown): Promise<unknown> => ipcRenderer.invoke('import:har', payload),
     importInsomnia: (payload: unknown): Promise<unknown> =>
       ipcRenderer.invoke('import:insomnia', payload),

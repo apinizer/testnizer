@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { detectImportFormat, checkTypeMismatch } from '../../src/renderer/lib/import-format-detect'
 
 describe('detectImportFormat', () => {
@@ -187,5 +189,42 @@ describe('clipboard import (issue #28)', () => {
       detected: 'OpenAPI/Swagger',
       expected: 'Postman',
     })
+  })
+})
+
+describe('Bruno files (issue #355)', () => {
+  const read = (name: string): string =>
+    readFileSync(join(__dirname, '../fixtures/bruno', name), 'utf-8')
+
+  it('a Bruno JSON export and an OpenCollection file are Bruno, never generic JSON', () => {
+    expect(detectImportFormat(read('bruno-shop.bruno.json'))).toBe('bruno')
+    expect(detectImportFormat(read('bruno-shop.opencollection.yml'))).toBe('bruno')
+    expect(
+      detectImportFormat(
+        JSON.stringify({ opencollection: '1.0.0', info: { name: 'X' }, items: [] }),
+      ),
+    ).toBe('bruno')
+  })
+
+  it('under another card it is a mismatch that names Bruno', () => {
+    const detected = detectImportFormat(read('bruno-shop.bruno.json'))
+    expect(checkTypeMismatch('bruno', detected)).toBe(null)
+    for (const card of ['postman', 'insomnia', 'openapi', 'native']) {
+      expect(checkTypeMismatch(card, detected)).toMatchObject({ detected: 'Bruno' })
+    }
+  })
+
+  it('look-alikes stay with their own card', () => {
+    // Postman v1 dump: `version` is a number; a Testnizer export: `testnizer-…` + `kind`.
+    expect(detectImportFormat(JSON.stringify({ version: 1, collections: [] }))).toBe('postman')
+    expect(
+      detectImportFormat(
+        JSON.stringify({ version: 'testnizer-1', kind: 'folder', name: 'F', items: [] }),
+      ),
+    ).toBe('native')
+    // `bruno.json` alone (the folder's settings file) is not a collection.
+    expect(
+      detectImportFormat(JSON.stringify({ version: '1', name: 'X', type: 'collection' })),
+    ).toBe('json')
   })
 })
