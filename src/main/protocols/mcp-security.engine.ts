@@ -42,15 +42,13 @@ import {
 } from './tls-inspect.engine'
 import {
   collectInventory,
-  isLoopbackHost,
   openSession,
   probeUnauthenticated,
   serverInfoFromResult,
-  skipped,
   type CheckDef,
-  type CheckOutcome,
   type ScanContext,
 } from './mcp-security/context'
+import { isLoopbackHost, skipped, type CheckOutcome } from '../lib/security-scan/checks'
 import { TRANSPORT_AUTH_CHECKS } from './mcp-security/checks-transport-auth'
 import { CORS_CHECKS, HEADER_CHECKS, PROTOCOL_CHECKS } from './mcp-security/checks-protocol'
 import { DISCLOSURE_CHECKS, INJECTION_CHECKS, rateLimitChecks } from './mcp-security/checks-content'
@@ -59,11 +57,11 @@ import {
   MODERN_DISCLOSURE_CHECKS,
   MODERN_PROTOCOL_CHECKS,
 } from './mcp-security/checks-modern'
-import { gradeOf, scoreOf, summarize } from './mcp-security/grading'
-import { ScanHttp, isCredentialHeader, withoutCredentials } from './mcp-security/wire'
+import { assembleCategories, overallGrade, summarize } from '../lib/security-scan/grading'
+import { withoutCredentials } from '../lib/security-scan/evidence'
+import { ScanHttp, isCredentialHeader } from './mcp-security/wire'
 import { applyMcpAuth, type McpAuthOptions } from './mcp-auth'
 import type {
-  McpSecurityCategory,
   McpSecurityCategoryId,
   McpSecurityFinding,
   McpSecurityProgress,
@@ -71,10 +69,10 @@ import type {
   McpSecurityScanOptions,
   McpSecurityServerInfo,
   McpSecurityTransport,
-} from './mcp-security/types'
+} from '../../shared/security-scan/mcp-types'
 
-export * from './mcp-security/types'
-export { redactReport } from './mcp-security/redact'
+export * from '../../shared/security-scan/mcp-types'
+export { redactReport } from '../lib/security-scan/redact'
 export { buildMcpSecurityHtmlReport, DISCLAIMER } from './mcp-security/report-html'
 export {
   SEVERITY_WEIGHT,
@@ -82,7 +80,7 @@ export {
   GRADE_THRESHOLDS,
   gradeOf,
   scoreOf,
-} from './mcp-security/grading'
+} from '../lib/security-scan/grading'
 
 export const DEFAULT_SCAN_TIMEOUT_MS = 15_000
 export const SCAN_CONCURRENCY = 5
@@ -349,15 +347,9 @@ export async function runMcpSecurityScan(input: McpSecurityScanInput): Promise<M
   }
   progress('')
 
-  const categories: McpSecurityCategory[] = CATEGORY_ORDER.map((id) => {
-    const list = checks
-      .filter((c) => c.category === id)
-      .map((c) => findings.get(c.id))
-      .filter((f): f is McpSecurityFinding => !!f)
-    return { id, title: CATEGORY_TITLES[id], score: scoreOf(list), findings: list }
-  }).filter((c) => c.findings.length > 0)
+  const categories = assembleCategories(CATEGORY_ORDER, CATEGORY_TITLES, checks, findings)
   const all = categories.flatMap((c) => c.findings)
-  const score = unreachable ? 0 : scoreOf(all)
+  const { score, grade } = overallGrade(all, !!unreachable)
   const serverInfo = serverInfoOf(ctx.session)
   const report: McpSecurityReport = {
     id: input.scanId ?? `mcp-scan-${randomUUID()}`,
@@ -369,7 +361,7 @@ export async function runMcpSecurityScan(input: McpSecurityScanInput): Promise<M
       host: url.host,
       scheme: url.protocol.replace(/:$/, ''),
     },
-    grade: unreachable ? 'F' : gradeOf(score),
+    grade,
     score,
     categories,
     summary: summarize(all),

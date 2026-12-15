@@ -14,13 +14,11 @@
  */
 
 import type { TlsInspectOptions, TlsInspectResult } from '../tls-inspect.engine'
+import type { ScanCheckDef } from '../../lib/security-scan/checks'
 import type {
   McpSecurityCategoryId,
-  McpSecurityEvidence,
-  McpSecuritySeverity,
-  McpSecurityStatus,
   McpSecurityTransport,
-} from './types'
+} from '../../../shared/security-scan/mcp-types'
 import {
   CLIENT_INFO,
   LegacySseSession,
@@ -95,21 +93,8 @@ export interface SessionInfo {
   supportedVersions?: string[]
 }
 
-export interface CheckOutcome {
-  status: McpSecurityStatus
-  severity: McpSecuritySeverity
-  detail: string
-  evidence?: McpSecurityEvidence
-  recommendation?: string
-}
-
-export interface CheckDef {
-  id: string
-  category: McpSecurityCategoryId
-  title: string
-  refs?: string[]
-  run: (ctx: ScanContext) => Promise<CheckOutcome> | CheckOutcome
-}
+/** An MCP check: the neutral check shape bound to MCP's categories and scan context. */
+export type CheckDef = ScanCheckDef<McpSecurityCategoryId, ScanContext>
 
 export interface ScanContext {
   url: URL
@@ -145,64 +130,6 @@ export function memo<T>(ctx: ScanContext, key: string, work: () => Promise<T>): 
     ctx.memo.set(key, hit)
   }
   return hit
-}
-
-export function isLoopbackHost(hostname: string): boolean {
-  const h = hostname.replace(/^\[|\]$/g, '').toLowerCase()
-  return (
-    h === 'localhost' ||
-    h.endsWith('.localhost') ||
-    h === '::1' ||
-    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h) ||
-    h === '0:0:0:0:0:0:0:1'
-  )
-}
-
-// ─── Outcome builders ───────────────────────────────────────
-
-export const pass = (detail: string, evidence?: McpSecurityEvidence): CheckOutcome => ({
-  status: 'pass',
-  severity: 'info',
-  detail,
-  ...(evidence ? { evidence } : {}),
-})
-
-export const skipped = (detail: string): CheckOutcome => ({
-  status: 'skipped',
-  severity: 'info',
-  detail,
-})
-
-export const info = (detail: string, evidence?: McpSecurityEvidence): CheckOutcome => ({
-  status: 'info',
-  severity: 'info',
-  detail,
-  ...(evidence ? { evidence } : {}),
-})
-
-export function problem(
-  status: 'fail' | 'warn',
-  severity: McpSecuritySeverity,
-  detail: string,
-  recommendation: string,
-  evidence?: McpSecurityEvidence,
-): CheckOutcome {
-  return { status, severity, detail, recommendation, ...(evidence ? { evidence } : {}) }
-}
-
-/** Shallow copy of an exchange so later mutation of the recorded one does not leak in. */
-export function ev(
-  http: HttpResult | undefined,
-  matches?: string[],
-): McpSecurityEvidence | undefined {
-  if (!http && !matches?.length) return undefined
-  const e = http?.exchange
-  return {
-    ...(e?.request ? { request: { ...e.request, headers: { ...e.request.headers } } } : {}),
-    ...(e?.response ? { response: { ...e.response, headers: { ...e.response.headers } } } : {}),
-    ...(e?.error ? { error: e.error } : {}),
-    ...(matches?.length ? { matches } : {}),
-  }
 }
 
 /** The session is unusable — the reason as a skip detail for the checks that need it. */

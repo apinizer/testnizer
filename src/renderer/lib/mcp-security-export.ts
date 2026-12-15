@@ -1,4 +1,5 @@
 import type { McpSecurityReport } from '../types/mcp'
+import type { ScanExportResult } from '../components/security-scan/scan-ui'
 import { getMcpApi } from './mcp-api'
 
 /** `mcp-security-<host>-<yyyymmdd-hhmm>.html` — safe on every file system. */
@@ -10,14 +11,12 @@ export function securityReportFileName(report: McpSecurityReport): string {
   return `mcp-security-${host}-${stamp}.html`
 }
 
-export type SaveReportResult = { ok: true; path: string | null } | { ok: false; error: string }
-
 /**
  * "Save HTML report…" (issue #142): main renders the self-contained HTML
  * (`mcp:security:exportHtml`), the existing save-file dialog bridge writes it.
  * `path: null` = the user cancelled the dialog.
  */
-export async function saveSecurityReportHtml(report: McpSecurityReport): Promise<SaveReportResult> {
+export async function saveSecurityReportHtml(report: McpSecurityReport): Promise<ScanExportResult> {
   const api = getMcpApi()
   if (!api?.securityExportHtml) return { ok: false, error: 'Report export is not available' }
   const rendered = await api.securityExportHtml(report)

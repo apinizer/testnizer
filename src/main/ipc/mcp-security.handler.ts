@@ -7,9 +7,9 @@ import {
   type McpSecurityReport,
   type McpSecurityScanInput,
 } from '../protocols/mcp-security.engine'
-import { redactReport } from '../protocols/mcp-security/redact'
+import { redactReport } from '../lib/security-scan/redact'
+import { redactUrl } from '../lib/security-scan/evidence'
 import { buildMcpSecurityHtmlReport } from '../protocols/mcp-security/report-html'
-import { redactUrl } from '../protocols/mcp-security/wire'
 import { logEvent } from '../lib/console-logger'
 import { parseMcpAuth } from '../protocols/mcp-auth'
 

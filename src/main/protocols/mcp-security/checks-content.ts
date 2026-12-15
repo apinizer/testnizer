@@ -23,14 +23,16 @@ import {
   ev,
   info,
   isLoopbackHost,
-  memo,
-  noSessionReason,
   pass,
   problem,
-  serverInfoFromResult,
   skipped,
-  type CheckDef,
   type CheckOutcome,
+} from '../../lib/security-scan/checks'
+import {
+  memo,
+  noSessionReason,
+  serverInfoFromResult,
+  type CheckDef,
   type ScanContext,
 } from './context'
 import { REFS } from './refs'

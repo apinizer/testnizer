@@ -408,8 +408,9 @@ const SITES: Array<[string, Array<[string, string]>]> = [
     'components/protocols/ai-chat/AiChatMetricsRow.tsx',
     [pair('aiChat.metrics.callCount'), pair('aiChat.metrics.tokenCount')],
   ],
-  ['components/protocols/mcp/McpSecurityCategory.tsx', [pair('mcp.security.summary.warnCount')]],
-  ['components/protocols/mcp/McpSecuritySummary.tsx', [pair('mcp.security.summary.warnCount')]],
+  // Issue #236: the neutral scan UI (`components/security-scan/`) renders the
+  // warning counter through the protocol's label map — MCP's lives here.
+  ['components/protocols/mcp/security-ui.ts', [pair('mcp.security.summary.warnCount')]],
   ['components/protocols/SseEventLog.tsx', [pair('sse.eventCount')]],
   ['components/protocols/GraphQLSubscriptionLog.tsx', [pair('sse.eventCount')]],
   ['components/protocols/GrpcResponsePane.tsx', [pair('sse.eventCount')]],

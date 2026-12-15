@@ -1,31 +1,39 @@
+import { useMemo } from 'react'
 import { ShieldCheck, ShieldAlert, X } from 'lucide-react'
 import { useMcpStore } from '../../../stores/mcp.store'
 import { useTranslation } from '../../../lib/i18n'
-import McpSecurityCategory from './McpSecurityCategory'
-import McpSecuritySummary from './McpSecuritySummary'
-import { categoryViews } from './security-ui'
+import { saveSecurityReportHtml } from '../../../lib/mcp-security-export'
+import type { McpSecurityReport } from '../../../types/mcp'
+import ScanCategory from '../../security-scan/ScanCategory'
+import ScanProgress from '../../security-scan/ScanProgress'
+import ScanSummary from '../../security-scan/ScanSummary'
+import { categoryViews } from '../../security-scan/scan-ui'
+import { SECURITY_CATEGORY_ORDER, mcpScanUi } from './security-ui'
 import { CenterHint, ErrorLine, GhostButton, PrimaryButton } from './ui'
 
-function Progress({ done, total, current }: { done: number; total: number; current: string }) {
+/** MCP's lines under the score: server name / version / protocol, and the era (issue #152). */
+function ServerInfoLines({ report }: { report: McpSecurityReport }) {
   const { t } = useTranslation()
-  const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
   return (
-    <div data-testid="mcp-security-progress" className="flex flex-col gap-1">
-      <div
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={total}
-        aria-valuenow={done}
-        className="h-1.5 w-full overflow-hidden rounded bg-[var(--fill-4)]"
-      >
-        {/* Width is the one dynamic value — inline style by necessity. */}
-        <div className="h-full bg-[var(--accent)] transition-all" style={{ width: `${pct}%` }} />
-      </div>
-      <span className="text-[11px] text-[var(--muted)]">
-        {t('mcp.security.progress', { done: String(done), total: String(total) })}
-        {current ? ` · ${current}` : ''}
-      </span>
-    </div>
+    <>
+      {report.serverInfo && (
+        <span className="truncate text-[11px] text-[var(--muted)]">
+          {report.serverInfo.name} {report.serverInfo.version} · {report.serverInfo.protocolVersion}
+        </span>
+      )}
+      {report.serverInfo?.era && (
+        <span
+          data-testid="mcp-security-era"
+          data-era={report.serverInfo.era}
+          className="truncate text-[11px] text-[var(--muted)]"
+        >
+          {t('mcp.security.era')}:{' '}
+          {report.serverInfo.era === 'modern'
+            ? t('mcp.security.eraModern')
+            : t('mcp.security.eraLegacy')}
+        </span>
+      )}
+    </>
   )
 }
 
@@ -49,6 +57,7 @@ export default function McpSecuritySection() {
   const setRateLimitProbe = useMcpStore((s) => s.setSecurityRateLimitProbe)
   const startScan = useMcpStore((s) => s.startSecurityScan)
   const cancelScan = useMcpStore((s) => s.cancelSecurityScan)
+  const ui = useMemo(() => mcpScanUi(t), [t])
 
   if (transport === 'stdio') {
     return (
@@ -58,7 +67,7 @@ export default function McpSecuritySection() {
     )
   }
 
-  const views = categoryViews(report, findings)
+  const views = categoryViews(report, findings, SECURITY_CATEGORY_ORDER)
   const hasUrl = !!url.trim()
 
   return (
@@ -126,13 +135,20 @@ export default function McpSecuritySection() {
           <span className="text-[12px] text-[var(--hint)]">{t('mcp.security.noUrl')}</span>
         )}
       </div>
-      {running && progress && <Progress {...progress} />}
+      {running && progress && <ScanProgress progress={progress} ui={ui} />}
       {error && <ErrorLine testId="mcp-security-error">{error}</ErrorLine>}
-      {report && <McpSecuritySummary report={report} />}
+      {report && (
+        <ScanSummary
+          report={report}
+          ui={ui}
+          info={<ServerInfoLines report={report} />}
+          onExport={() => saveSecurityReportHtml(report)}
+        />
+      )}
       {views.length > 0 ? (
         <div data-testid="mcp-security-categories" className="flex flex-col gap-2">
           {views.map((v) => (
-            <McpSecurityCategory key={v.id} view={v} />
+            <ScanCategory key={v.id} view={v} ui={ui} />
           ))}
         </div>
       ) : (
