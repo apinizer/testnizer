@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { ReactNode, CSSProperties } from 'react'
 import { Z } from '../../lib/z-index'
+import { isInToastLayer } from '../../lib/toast-layer'
 
 interface ModalProps {
   open: boolean
@@ -45,6 +46,15 @@ const visuallyHidden: CSSProperties = {
 
 const blockEvent = (e: Event): void => e.preventDefault()
 
+/**
+ * A toast floats above the dialog but is not part of it: a click on it (its
+ * ✕, its action, its text) is the toast's, never "a click outside" that closes
+ * the dialog (issue #366). Radix reports the press on the toast's own element.
+ */
+const keepOpenForToast = (e: Event): void => {
+  if (isInToastLayer(e.target)) e.preventDefault()
+}
+
 export default function Modal({
   open,
   onOpenChange,
@@ -58,6 +68,7 @@ export default function Modal({
   testId,
 }: ModalProps) {
   const block = preventClose ? blockEvent : undefined
+  const outside = preventClose ? blockEvent : keepOpenForToast
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -65,11 +76,14 @@ export default function Modal({
           className="fixed inset-0"
           style={{ background: 'rgba(0,0,0,0.4)', zIndex }}
         />
+        {/* `aria-modal` is what `lib/modal-open.ts` reads: while it is in the
+            DOM no workspace shortcut acts behind the dialog (issue #362). */}
         <Dialog.Content
           data-testid={testId}
+          aria-modal="true"
           onEscapeKeyDown={block}
-          onPointerDownOutside={block}
-          onInteractOutside={block}
+          onPointerDownOutside={outside}
+          onInteractOutside={outside}
           className={contentClassName ?? DEFAULT_CONTENT_CLASS}
           style={{ zIndex: zIndex + 1, ...contentStyle }}
         >

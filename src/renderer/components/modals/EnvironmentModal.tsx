@@ -421,6 +421,7 @@ export default function EnvironmentModal() {
             </button>
             <button
               type="button"
+              data-testid="env-import"
               onClick={handleImportEnvironment}
               disabled={importing || !activeProjectId}
               className="flex w-full cursor-pointer items-center justify-center gap-1 rounded-[6px] py-1.5 disabled:cursor-default disabled:opacity-60"

@@ -9,6 +9,7 @@ import {
   type CommandGroup,
 } from '../../lib/command-registry'
 import { useTranslation } from '../../lib/i18n'
+import { isCommandPaletteChord } from '../../lib/shortcut-chords'
 import { Z } from '../../lib/z-index'
 import Modal from './Modal'
 import Kbd from './Kbd'
@@ -55,6 +56,13 @@ export default function CommandPalette({ open, onOpenChange }: CommandPalettePro
     >
       <Command
         label={t('command.placeholder')}
+        // Mod+K closes the palette it opened. The global listener ignores every
+        // chord while a dialog is open (issue #362), so the palette owns its key.
+        onKeyDown={(e) => {
+          if (!isCommandPaletteChord(e)) return
+          e.preventDefault()
+          onOpenChange(false)
+        }}
         className="overflow-hidden rounded-xl"
         style={{
           background: 'var(--white)',

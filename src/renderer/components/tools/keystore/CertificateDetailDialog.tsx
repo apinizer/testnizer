@@ -26,6 +26,9 @@ export default function CertificateDetailDialog({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${t('tools.keystore.detailTitle')} · ${detail.alias}`}
         className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-lg shadow-xl"
         style={{ background: 'var(--white)', border: '1px solid var(--border)' }}
         onClick={(e) => e.stopPropagation()}

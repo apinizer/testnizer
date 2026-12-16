@@ -39,13 +39,20 @@ import { toast } from '../../lib/toast'
 import { requestCloseTab } from '../../lib/close-tab'
 import { useTranslation, t as translate } from '../../lib/i18n'
 import { projectDisplayName } from '../../lib/project-export'
+import { isModalOpen } from '../../lib/modal-open'
 
 function GitLoadingOverlay() {
   const gitLoading = useUIStore((s) => s.gitLoading)
   if (!gitLoading) return null
 
+  // Modal while it shows: no shortcut acts on the workspace during a git
+  // operation (issue #362 — `lib/modal-open.ts` reads `aria-modal`).
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-busy="true"
+      aria-label={gitLoading}
       className="fixed inset-0 z-[9999] flex flex-col items-center justify-center"
       style={{ background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(2px)' }}
     >
@@ -104,6 +111,10 @@ export default function AppShell() {
   // matching modal/action so File → Import, Settings, Save etc. work.
   useEffect(() => {
     const unsub = window.api?.app?.onMenuCommand?.((command) => {
+      // The native menu stays clickable while a dialog is open; its File
+      // commands act on the workspace behind the dialog, so they wait for it
+      // to close — the same rule as their keyboard chords (issue #362).
+      if (isModalOpen()) return
       switch (command) {
         case 'menu:openImport':
           setShowImportModal(true)

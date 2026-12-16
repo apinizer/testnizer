@@ -82,6 +82,7 @@ import { ensureWithheldCredentialsLoaded } from '../../lib/withheld-credentials'
 import TabCloseDialog from '../modals/TabCloseDialog'
 import { EditorVisibilityProvider } from '../../lib/editor-visibility'
 import { copyName } from '../../lib/copy-name'
+import { keyBlockedByModal } from '../../lib/modal-open'
 
 // Tool-tab protocol → component. The Workbench renders EVERY open tool tab and
 // toggles visibility (rather than mounting only the active one) so a tool's
@@ -995,6 +996,8 @@ export default function Workbench() {
     function onKey(e: KeyboardEvent) {
       const mod = e.metaKey || e.ctrlKey
       if (!mod) return
+      // A dialog is open: Mod+T / Mod+W would act on the tabs behind it (issue #362).
+      if (keyBlockedByModal(e)) return
       // Skip when typing inside Monaco / inputs unless the modifier combo is
       // unambiguous — Cmd+W is special-cased so users can close tabs from
       // anywhere.
@@ -1036,11 +1039,17 @@ export default function Workbench() {
   // overlays it whenever a tool tab is the active one — so switching tool →
   // request → tool no longer wipes the tool's input.
   const hasToolTabs = tabs.some((t) => t.protocol.startsWith('tools.'))
-  const toolActive = !!activeTab && protocol.startsWith('tools.')
+  // Tests → suite → "Import endpoints from APIs…" takes over the content
+  // region whatever tab is in front. The tool layer is the one surface drawn
+  // OVER that region, so it steps aside while the picker is open — hidden, not
+  // unmounted, so the tool keeps its input (issue #365: an XPath tab covered
+  // the picker's list and its Cancel, leaving only its title strip).
+  const pickerOpen = !!addEndpointsSuiteId
+  const toolActive = !pickerOpen && !!activeTab && protocol.startsWith('tools.')
 
   const content = (() => {
     // Add Endpoints view — takes over the workbench content area
-    if (addEndpointsSuiteId) {
+    if (pickerOpen) {
       return (
         <div
           className="flex flex-1 flex-col overflow-hidden"
@@ -1358,6 +1367,7 @@ function PersistentToolTabs({ visible }: { visible: boolean }) {
   const toolTabs = tabs.filter((t) => t.protocol.startsWith('tools.'))
   return (
     <div
+      data-testid="tool-tabs-layer"
       className="absolute bottom-0 left-0 right-0 flex flex-col overflow-hidden"
       style={{ top: 32, display: visible ? 'flex' : 'none', background: 'var(--white)' }}
       aria-hidden={!visible}

@@ -12,6 +12,7 @@ import {
 } from '../../lib/tools/diff'
 import { useTranslation } from '../../lib/i18n'
 import { formatCount } from '../../lib/plural'
+import { keyBlockedByModal } from '../../lib/modal-open'
 
 export default function DiffTool() {
   const { t } = useTranslation()
@@ -223,6 +224,8 @@ function SideBySideDiff({ result }: { result: SideBySideResult }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || (e.key !== 'f' && e.key !== 'F')) return
+      // A dialog above the tool owns the keyboard (issue #362).
+      if (keyBlockedByModal(e)) return
       const el = document.activeElement as HTMLElement | null
       const inEditor =
         !!el &&

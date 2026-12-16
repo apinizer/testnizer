@@ -214,6 +214,9 @@ export default function KeyMaterialPicker({
       data-testid="key-material-picker"
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('keyMaterial.title')}
         className="w-full max-w-md max-h-[85vh] space-y-3 overflow-y-auto rounded-lg p-4 shadow-xl"
         style={{ background: 'var(--white)', border: '1px solid var(--border)' }}
         onClick={(e) => e.stopPropagation()}

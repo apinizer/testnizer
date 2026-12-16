@@ -7,6 +7,7 @@ import { useEnvironmentStore } from '../../stores/environment.store'
 import { useTranslation } from '../../lib/i18n'
 import { DYNAMIC_VARIABLES } from '../../../shared/dynamic-variables'
 import { runActiveRequest } from '../../lib/run-active-request'
+import { isModalOpen } from '../../lib/modal-open'
 
 /** CSS class name used by Monaco decorations to colorize {{variables}} */
 const VARIABLE_DECO_CLASS = 'monaco-variable-highlight'
@@ -230,6 +231,9 @@ export default function MonacoWrapperImpl({
         label: t('command.action.send'),
         keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
         run: () => {
+          // Never behind an open dialog (issue #362) — e.g. a hand-rolled one
+          // that left the focus in this editor.
+          if (isModalOpen()) return
           void runActiveRequest()
         },
       })
