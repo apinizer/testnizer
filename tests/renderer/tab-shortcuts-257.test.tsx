@@ -43,6 +43,7 @@ const { getShortcutEntries, useCommandActions } =
   await import('../../src/renderer/lib/command-registry')
 const Workbench = (await import('../../src/renderer/components/layout/Workbench')).default
 const { useTabsStore } = await import('../../src/renderer/stores/tabs.store')
+const { useTabCloseStore } = await import('../../src/renderer/lib/close-tab')
 import type { Tab } from '../../src/renderer/types'
 
 const tab = (id: string, over: Partial<Tab> = {}): Tab =>
@@ -65,6 +66,9 @@ afterEach(() => {
   cleanup()
   platform.mac = false
   vi.restoreAllMocks()
+  // A test that leaves the unsaved-changes question open must not carry it
+  // into the next one: an open dialog owns the keyboard (issue #362).
+  useTabCloseStore.setState({ pendingTabId: null, saving: false })
 })
 
 for (const mac of [false, true]) {
