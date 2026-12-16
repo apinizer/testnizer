@@ -17,6 +17,7 @@ import {
 } from '../../lib/runner-source-label'
 import type { RunOrigin } from '../../lib/reveal-run-result'
 import { displayRunEnvironment } from '../../lib/run-environment-label'
+import { historyRunReport } from '../../lib/history-run-report'
 
 interface RunHistoryRow {
   id: string
@@ -37,6 +38,7 @@ interface RunHistoryRow {
   results_json: string | null
   started_at: number
   scheduled_task_id?: string | null
+  run_plan?: string | null
 }
 
 type HistoryTab = 'Functional' | 'Scheduled'
@@ -198,36 +200,18 @@ export default function RunnerHistory({ onBack, onNewRun, onViewReport }: Runner
   }
 
   const handleViewReport = (run: RunHistoryRow) => {
-    if (!run.results_json || !onViewReport) return
-    try {
-      const results = JSON.parse(run.results_json) as EndpointRunResult[]
-      const report: RunnerReport = {
-        projectId: run.project_id,
-        startedAt: run.started_at,
-        completedAt: run.started_at + run.duration_ms,
-        totalEndpoints: run.total_endpoints,
-        passedEndpoints: run.passed_endpoints,
-        failedEndpoints: run.failed_endpoints,
-        totalAssertions: run.total_tests,
-        passedAssertions: run.passed_tests,
-        failedAssertions: run.failed_tests,
-        results,
-        // Resolved in main (issue #307); unknown (null) stays absent → '-'.
-        ...(typeof run.environment_name === 'string'
-          ? { environmentName: run.environment_name }
-          : {}),
-      }
-      const sourceLabel = run.source_label || run.source || 'Runner'
-      onViewReport(
-        results,
-        report,
-        run.started_at,
-        sourceLabel,
-        historyRunOrigin(run, suiteTaskIds),
-      )
-    } catch {
-      // invalid JSON
-    }
+    if (!onViewReport) return
+    // The report carries the run's plan: Run Again repeats it (issue #361).
+    const opened = historyRunReport(run)
+    if (!opened) return
+    const sourceLabel = run.source_label || run.source || 'Runner'
+    onViewReport(
+      opened.results,
+      opened.report,
+      run.started_at,
+      sourceLabel,
+      historyRunOrigin(run, suiteTaskIds),
+    )
   }
 
   const tabDescription =

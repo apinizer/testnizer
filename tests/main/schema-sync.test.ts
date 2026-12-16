@@ -274,6 +274,7 @@ function openProductionSchemaDb(tmpDir: string): Database.Database {
     db.exec(`ALTER TABLE runner_history ADD COLUMN source_label TEXT`)
   if (!rhCols.includes('scheduled_task_id'))
     db.exec(`ALTER TABLE runner_history ADD COLUMN scheduled_task_id TEXT`)
+  if (!rhCols.includes('run_plan')) db.exec(`ALTER TABLE runner_history ADD COLUMN run_plan TEXT`)
 
   const stCols = (db.pragma('table_info(scheduled_tasks)') as Array<{ name: string }>).map(
     (c) => c.name,

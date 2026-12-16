@@ -23,6 +23,7 @@ import { displayRunEnvironment } from '../../lib/run-environment-label'
 import CriticalBadge from './CriticalBadge'
 import RunReportExportButtons from './RunReportExportButtons'
 import { keyRunResults, type KeyedRunResult } from '../../lib/run-result-key'
+import { runAgainBlockText, type RunAgainBlock } from '../../lib/run-again'
 import { connectErrorText } from '../../lib/connection-error'
 import {
   filterKeyedRunResults,
@@ -118,7 +119,10 @@ interface RunnerResultsProps {
    *  ignored for as long as that request takes. */
   stopRequested?: 'graceful' | 'direct' | null
   onNewRun: () => void
+  /** Starts the run on screen again — its own plan, never the tab's rows (issue #361). */
   onRunAgain: () => void
+  /** Why Run Again cannot start the run on screen: the button is disabled and says so. */
+  runAgainBlock?: RunAgainBlock | null
   onViewAllRuns: () => void
   selectedResultKey: string | null
   onSelectResult: (id: string | null) => void
@@ -151,6 +155,7 @@ export default function RunnerResults({
   stopRequested = null,
   onNewRun,
   onRunAgain,
+  runAgainBlock = null,
   onViewAllRuns,
   selectedResultKey,
   onSelectResult,
@@ -475,7 +480,15 @@ export default function RunnerResults({
                 <button
                   type="button"
                   onClick={onRunAgain}
-                  className="flex cursor-pointer items-center gap-1.5 rounded-[6px] border border-[var(--border)] bg-[var(--white)] px-3 py-1.5 hover:bg-[var(--surface)]"
+                  data-testid="runner-run-again"
+                  data-blocked-reason={runAgainBlock?.reason}
+                  disabled={runAgainBlock !== null}
+                  title={
+                    runAgainBlock
+                      ? runAgainBlockText(runAgainBlock, t)
+                      : t('runResults.runAgainTitle')
+                  }
+                  className="flex cursor-pointer items-center gap-1.5 rounded-[6px] border border-[var(--border)] bg-[var(--white)] px-3 py-1.5 hover:bg-[var(--surface)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-[var(--white)]"
                   style={{ fontSize: 13, color: 'var(--muted)' }}
                 >
                   <RotateCcw size={13} />

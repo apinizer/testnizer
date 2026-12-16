@@ -45,6 +45,11 @@ export interface LiveRun {
   /** Who `runner:stop` must address: what this run was started with. */
   runTabId: string | undefined
   projectId: string
+  /**
+   * What the run was started with. Run Again repeats it (issue #361): the
+   * report's plan has no iteration data rows, this does. Memory only.
+   */
+  payload?: RunnerExecuteOptions
 }
 
 interface RunnerLiveState {
@@ -172,6 +177,7 @@ export async function startLiveRun(o: StartLiveRun): Promise<void> {
         stopRequested: null,
         runTabId: payload.runTabId,
         projectId: payload.projectId,
+        payload,
       },
     },
   }))

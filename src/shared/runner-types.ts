@@ -15,6 +15,7 @@
  */
 import type { RunPhase } from './runner-verdict'
 import type { ConnectionErrorInfo } from './connection-error'
+import type { RunPlan } from './run-plan'
 
 export type { RunPhase }
 
@@ -111,7 +112,12 @@ export interface EndpointRunResult {
 export interface RunnerExecuteOptions {
   projectId: string
   endpointIds: string[]
-  environmentId?: string
+  /**
+   * The environment to resolve variables from. Absent (or '') = the project's
+   * active environment. `null` = none, even when the project has an active one:
+   * Run Again of a run that used no environment (issue #361).
+   */
+  environmentId?: string | null
   workspaceId?: string
   /** Delay in milliseconds inserted between requests. */
   delay?: number
@@ -308,4 +314,10 @@ export interface RunnerReport {
    * an older build). Encoding: `src/shared/run-environment.ts`.
    */
   environmentName?: string
+  /**
+   * What the run was started with (issue #361): what Run Again starts again.
+   * Also stored in `runner_history.run_plan`. Absent on a report from an older
+   * build, or a past run recorded before it existed.
+   */
+  runPlan?: RunPlan
 }

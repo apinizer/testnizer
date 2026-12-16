@@ -32,6 +32,17 @@ import ScheduledTasksView from './ScheduledTasksView'
 import TestsHome from './TestsHome'
 import type { EndpointRunResult, RunnerReport } from '../../stores/runner.store'
 import type { RunPhase } from '../../../shared/runner-verdict'
+import type { RunnerExecuteOptions } from '../../../shared/runner-types'
+import { runPlanIds, type RunPlan, type RunPlanCheck } from '../../../shared/run-plan'
+import {
+  askRunPlanCheck,
+  iterationDataBlock,
+  replayLabels,
+  runAgainPayload,
+  runPlanOnScreen,
+  runPlanOrigin,
+  type RunAgainBlock,
+} from '../../lib/run-again'
 import { readRequestSettingsJson } from '../../../shared/request-settings'
 import { lockDragStyles } from '../../lib/drag-lock'
 import { revealRunResult, revealTargetFor, type RunOrigin } from '../../lib/reveal-run-result'
@@ -364,6 +375,14 @@ export default function RunnerTab({ folderId, tabId, sessionKey }: RunnerTabProp
   const results = live ? live.results : localResults
   const report = live ? live.report : localReport
   const runStartedAt = live ? live.startedAt : localStartedAt
+  /**
+   * What the run on screen was started with, while it is still in memory: a run
+   * this tab started (handleRun, Quick Run, Run Again). Its iteration data rows
+   * live only here — the report's plan keeps their count (issue #361). Null for
+   * a past run opened from All Runs / Overview and after a remount.
+   */
+  const [localPayload, setLocalPayload] = useState<RunnerExecuteOptions | null>(null)
+  const resultsPayload = live ? (live.payload ?? null) : localPayload
   // Where the results ON SCREEN came from — what reveal / open route by
   // (issue #302). Not `runOrigin`: that is the tab's scope, the next Run's
   // label, and a past run opened from All Runs may come from anywhere. A
@@ -472,6 +491,7 @@ export default function RunnerTab({ folderId, tabId, sessionKey }: RunnerTabProp
     setRunStartedAt(done.startedAt)
     setRunSourceLabel(done.sourceLabel)
     setResultsOrigin(done.origin)
+    setLocalPayload(done.payload ?? null)
   }, [liveKey, liveRun, pastRunOpen])
 
   // Track pending autoRun data so we can trigger after endpoints are loaded
@@ -675,6 +695,7 @@ export default function RunnerTab({ folderId, tabId, sessionKey }: RunnerTabProp
       setSelectedResultKey(null)
       setRunSourceLabel(data.sourceLabel || 'Runner')
       setResultsOrigin(asRunOrigin(data.origin) ?? runOriginFromSourceLabel(data.sourceLabel))
+      setLocalPayload(null)
       setPastRunOpen(true)
       setView('results')
     }
@@ -734,6 +755,7 @@ export default function RunnerTab({ folderId, tabId, sessionKey }: RunnerTabProp
           setResults([])
           setReport(null)
           setSelectedResultKey(null)
+          setLocalPayload(null)
         },
         payload:
           // Quick Run is the THIRD caller of `runner:execute`, and it was still
@@ -1181,6 +1203,7 @@ export default function RunnerTab({ folderId, tabId, sessionKey }: RunnerTabProp
         setResults([])
         setReport(null)
         setSelectedResultKey(null)
+        setLocalPayload(null)
       },
       payload: buildExecutePayload(
         {
@@ -1278,6 +1301,7 @@ export default function RunnerTab({ folderId, tabId, sessionKey }: RunnerTabProp
     setResults([])
     setReport(null)
     setSelectedResultKey(null)
+    setLocalPayload(null)
     // Reset the suite scope. "New Run" is a fresh start — the user
     // explicitly wants the APIs-tree picker, not the previously-loaded
     // suite. Without this, picking a suite via the ScheduledTasks dropdown
@@ -1313,11 +1337,82 @@ export default function RunnerTab({ folderId, tabId, sessionKey }: RunnerTabProp
       setRunSourceLabel(sourceLabel || 'Runner')
       // The run's own origin, not the tab's scope (issue #302).
       setResultsOrigin(origin ?? runOriginFromSourceLabel(sourceLabel))
+      setLocalPayload(null)
       setPastRunOpen(true)
       setView('results')
     },
     [],
   )
+
+  /*
+   * Run Again (issue #361) repeats the run ON SCREEN: its plan, checked by main,
+   * never this tab's rows. The rows are whatever the tab was last armed with —
+   * for a report opened from All Runs, or a finished run whose tab All Runs
+   * re-armed, that was the project's whole APIs tree.
+   */
+  const runPlan = useMemo(() => runPlanOnScreen(report, resultsPayload), [report, resultsPayload])
+  /** Main's answer, kept with the plan it is about: an answer for another plan is no answer. */
+  const [planCheck, setPlanCheck] = useState<{ plan: RunPlan; check: RunPlanCheck } | null>(null)
+  const resultsRunning = live?.running ?? false
+  useEffect(() => {
+    if (!runPlan || !activeProjectId || resultsRunning) return
+    let cancelled = false
+    void askRunPlanCheck(activeProjectId, runPlan).then((check) => {
+      if (!cancelled) setPlanCheck({ plan: runPlan, check })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [runPlan, activeProjectId, resultsRunning])
+
+  const runAgainBlock = useMemo((): RunAgainBlock | null => {
+    // A past report open while this tab's own run goes on: one run per tab.
+    if (isRunning) return { reason: 'running' }
+    if (!runPlan) return { reason: 'notRecorded' }
+    const dataBlock = iterationDataBlock(runPlan, resultsPayload?.iterationData)
+    if (dataBlock) return dataBlock
+    const answer = planCheck?.plan === runPlan ? planCheck.check : null
+    if (!answer) return { reason: 'checking' }
+    return answer.ok ? null : { reason: answer.reason, count: answer.count }
+  }, [isRunning, runPlan, resultsPayload, planCheck])
+
+  const handleRunAgain = useCallback(async () => {
+    const plan = runPlan
+    if (!plan || !activeProjectId || isRunning) return
+    const iterationData = resultsPayload?.iterationData
+    if (iterationDataBlock(plan, iterationData)) return
+    // Asked again at the click: a request may have been deleted since the report opened.
+    const check = await askRunPlanCheck(activeProjectId, plan)
+    setPlanCheck({ plan, check })
+    if (!check.ok) return
+
+    const ids = runPlanIds(plan)
+    await saveDirtyRunItemsBeforeRun(ids)
+    const { sourceLabel, folderName } = replayLabels(plan, check.suiteName)
+    await startLiveRun({
+      tabId,
+      totalCount: ids.length,
+      sourceLabel,
+      origin: runPlanOrigin(plan),
+      onStart: () => {
+        setView('results')
+        setPastRunOpen(false)
+        setRunError(null)
+        setResults([])
+        setReport(null)
+        setSelectedResultKey(null)
+        setLocalPayload(null)
+      },
+      payload: runAgainPayload(plan, {
+        projectId: activeProjectId,
+        workspaceId: activeWorkspaceId || undefined,
+        runTabId: tabId,
+        sourceLabel,
+        folderName,
+        iterationData,
+      }),
+    })
+  }, [runPlan, activeProjectId, activeWorkspaceId, isRunning, resultsPayload, tabId])
 
   const handleSchedule = useCallback(
     async (payload: SchedulePayload) => {
@@ -1574,7 +1669,8 @@ export default function RunnerTab({ folderId, tabId, sessionKey }: RunnerTabProp
               inTeardown={inTeardown}
               stopRequested={live?.stopRequested ?? null}
               onNewRun={handleNewRun}
-              onRunAgain={handleRun}
+              onRunAgain={() => void handleRunAgain()}
+              runAgainBlock={runAgainBlock}
               onViewAllRuns={handleViewAllRuns}
               selectedResultKey={selectedResultKey}
               onSelectResult={setSelectedResultKey}

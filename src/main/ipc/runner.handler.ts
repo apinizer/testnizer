@@ -124,6 +124,8 @@ import { isWsSecurityEnabled, resolveWsSecurityVariables } from '../../shared/so
 import { cachedSecretInventory } from '../lib/secret-inventory-cache'
 import { buildRunReport } from '../lib/run-report'
 import { snapshotRunEnvironmentName, withRunEnvironmentNames } from '../lib/run-environment'
+import { checkRunPlan, existingEnvironmentId, suiteOfRunIds } from '../lib/run-plan'
+import { buildRunPlan } from '../../shared/run-plan'
 import { mcpOutcomeToResponse, mcpScriptInfo, type McpScriptInfo } from '../../shared/mcp-response'
 import {
   INLINE_MASK,
@@ -3264,8 +3266,10 @@ async function executeCollection(rawOptions: RunnerExecuteOptions): Promise<Runn
   // payloads — the headline bug for this commit. Fall back to whatever the
   // project has registered as the active environment so the runner output
   // matches what "Send" would produce for the same request.
-  let effectiveEnvId = options.environmentId
-  if (!effectiveEnvId && options.projectId) {
+  // `null` is "no environment", said on purpose (Run Again of a run that used
+  // none, issue #361): no fallback then.
+  let effectiveEnvId = options.environmentId || undefined
+  if (!effectiveEnvId && options.environmentId !== null && options.projectId) {
     try {
       const row = getDb()
         .prepare('SELECT id FROM environments WHERE project_id = ? AND is_active = 1 LIMIT 1')
@@ -3577,6 +3581,20 @@ async function executeCollection(rawOptions: RunnerExecuteOptions): Promise<Runn
       ? Math.round(results.reduce((sum, r) => sum + r.duration, 0) / results.length)
       : 0
 
+  // What this run was started with, for Run Again (issue #361): the environment
+  // it RESOLVED (explicit or the active one; an id that no longer exists ran
+  // with none) and the suite its ids are items of.
+  let planEnvironmentId: string | null = null
+  try {
+    planEnvironmentId = existingEnvironmentId(getDb(), effectiveEnvId, options.projectId)
+  } catch {
+    /* no DB (headless) — the run resolved no environment either */
+  }
+  const runPlan = buildRunPlan(options, {
+    environmentId: planEnvironmentId,
+    suiteId: suiteOfRunIds([...setupIds, ...options.endpointIds, ...teardownIds]),
+  })
+
   // Save to runner_history
   try {
     const db = getDb()
@@ -3586,8 +3604,8 @@ async function executeCollection(rawOptions: RunnerExecuteOptions): Promise<Runn
       INSERT INTO runner_history (id, project_id, environment_name, source, iterations, duration_ms,
         total_endpoints, passed_endpoints, failed_endpoints, total_tests, passed_tests, failed_tests,
         skipped_tests, avg_resp_time, results_json, started_at, folder_name, source_label,
-        scheduled_task_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        scheduled_task_id, run_plan)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     ).run(
       randomUUID(),
@@ -3612,6 +3630,7 @@ async function executeCollection(rawOptions: RunnerExecuteOptions): Promise<Runn
       options.folderName || null,
       options.sourceLabel || null,
       options.scheduledTaskId || null,
+      JSON.stringify(runPlan),
     )
   } catch {
     // History save failure should not affect runner
@@ -3639,6 +3658,7 @@ async function executeCollection(rawOptions: RunnerExecuteOptions): Promise<Runn
     teardownFailedAssertions: totals.teardownFailedAssertions,
     stopReason,
     environmentName,
+    runPlan,
   }
 }
 
@@ -3944,6 +3964,23 @@ export function registerRunnerHandlers(): void {
           success: true,
           data: { rows: withRunEnvironmentNames(db, rows), total: totalRow.n },
         }
+      } catch (e) {
+        return { success: false, error: (e as Error).message }
+      }
+    },
+  )
+
+  // Can a run report's plan still run in this project? Run Again's tooltip and
+  // its last check before starting (issue #361).
+  ipcMain.handle(
+    'runner:checkRunPlan',
+    async (_event, arg: { projectId?: unknown; plan?: unknown } | undefined) => {
+      try {
+        const projectId = arg?.projectId
+        if (typeof projectId !== 'string' || !projectId) {
+          return { success: false, error: 'Missing projectId' }
+        }
+        return { success: true, data: checkRunPlan(getDb(), arg?.plan, projectId) }
       } catch (e) {
         return { success: false, error: (e as Error).message }
       }

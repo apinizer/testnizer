@@ -920,6 +920,7 @@ import type {
   RunnerReport,
   RunStopMode,
 } from '../shared/runner-types'
+import type { RunPlanCheck } from '../shared/run-plan'
 
 /**
  * Row shape returned by `runner:history`. Mirrors the `runner_history` DB
@@ -945,6 +946,8 @@ interface RunnerHistoryEntry {
   results_json: string | null
   started_at: number
   folder_name?: string | null
+  /** JSON `RunPlan` (issue #361): what Run Again starts. NULL on older rows. */
+  run_plan?: string | null
 }
 
 interface RunnerHistoryPage {
@@ -1012,6 +1015,8 @@ interface RunnerApi {
   }): Promise<IpcResult<RunnerHistoryPage>>
   historyStats(projectId: string): Promise<IpcResult<RunnerHistoryStats>>
   deleteHistory(ids: string | string[]): Promise<IpcResult<boolean>>
+  /** Can a run report's plan still run in this project? (issue #361) */
+  checkRunPlan(arg: { projectId: string; plan: unknown }): Promise<IpcResult<RunPlanCheck>>
 }
 
 // ─── Scheduler ───────────────────────────────────────────────────
