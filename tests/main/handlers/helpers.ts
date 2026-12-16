@@ -393,7 +393,8 @@ const SCHEMA_SQL = `
     started_at INTEGER NOT NULL,
     folder_name TEXT,
     source_label TEXT,
-    scheduled_task_id TEXT
+    scheduled_task_id TEXT,
+    run_plan TEXT
   );
 
   CREATE TABLE users (

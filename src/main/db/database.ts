@@ -543,6 +543,14 @@ function runMigrations(database: Database.Database): void {
       `CREATE INDEX IF NOT EXISTS idx_runner_history_scheduled_task ON runner_history(scheduled_task_id)`,
     )
   }
+  // run_plan: what the run was started with — suite, ids per phase, the
+  // environment it used and its run settings, as JSON `RunPlan`
+  // (`src/shared/run-plan.ts`). "Run Again" on a report starts exactly that
+  // plan (issue #361). NULL on rows written before it: their Run Again is
+  // disabled. Local-only table, never exported.
+  if (!rhColNames.includes('run_plan')) {
+    database.exec(`ALTER TABLE runner_history ADD COLUMN run_plan TEXT`)
+  }
 
   // scheduled_tasks: richer scheduling than "every N {minutes/hours/days}".
   // schedule_type:

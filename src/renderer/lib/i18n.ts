@@ -2263,6 +2263,18 @@ const translations: Record<Locale, Record<string, string>> = {
     'runResults.stopNowTitleTeardown':
       'Halt now — abandon cleanup, including the step currently running',
     'runResults.runAgain': 'Run Again',
+    'runResults.runAgainTitle': "Run this run's requests again with the same settings",
+    'runResults.runAgainChecking': 'Checking that this run can run again…',
+    'runResults.runAgainNotRecorded':
+      'This run was recorded by an older version, so it cannot run again from here. Start it from its suite or folder.',
+    'runResults.runAgainSuiteDeleted': 'The test suite this run came from has been deleted.',
+    'runResults.runAgainRequestsMissingOne': '{count} request of this run no longer exists.',
+    'runResults.runAgainRequestsMissing': '{count} requests of this run no longer exist.',
+    'runResults.runAgainEnvironmentDeleted': 'The environment this run used has been deleted.',
+    'runResults.runAgainDataFile':
+      'This run used iteration data, which is not saved with a run. Start it from its suite and load the data again.',
+    'runResults.runAgainBusy': 'A run is already in progress in this tab.',
+    'runResults.runAgainCheckFailed': 'Could not check whether this run can run again. Try again.',
     'runResults.ranTodayAt': 'Ran today at {time}',
     'runResults.ranOnAt': 'Ran on {date} at {time}',
     'runResults.viewAllRuns': 'View all runs',
@@ -7563,6 +7575,19 @@ const translations: Record<Locale, Record<string, string>> = {
       'Hemen durdur — süren isteği iptal et ve temizlik dahil kalan tüm adımları atla',
     'runResults.stopNowTitleTeardown': 'Hemen durdur — şu an çalışan adım dahil temizliği bırak',
     'runResults.runAgain': 'Yeniden Çalıştır',
+    'runResults.runAgainTitle': 'Bu çalıştırmanın isteklerini aynı ayarlarla yeniden çalıştır',
+    'runResults.runAgainChecking': 'Bu çalıştırmanın yeniden çalışabildiği denetleniyor…',
+    'runResults.runAgainNotRecorded':
+      'Bu çalıştırma eski bir sürümle kaydedildiği için buradan yeniden çalıştırılamaz. Test paketinden ya da klasöründen başlatın.',
+    'runResults.runAgainSuiteDeleted': 'Bu çalıştırmanın geldiği test paketi silindi.',
+    'runResults.runAgainRequestsMissingOne': 'Bu çalıştırmanın {count} isteği artık yok.',
+    'runResults.runAgainRequestsMissing': 'Bu çalıştırmanın {count} isteği artık yok.',
+    'runResults.runAgainEnvironmentDeleted': 'Bu çalıştırmanın kullandığı ortam silindi.',
+    'runResults.runAgainDataFile':
+      'Bu çalıştırma yineleme verisi kullandı; bu veri çalıştırmayla birlikte kaydedilmez. Test paketinden başlatıp veriyi yeniden yükleyin.',
+    'runResults.runAgainBusy': 'Bu sekmede zaten bir çalıştırma sürüyor.',
+    'runResults.runAgainCheckFailed':
+      'Bu çalıştırmanın yeniden çalışıp çalışamayacağı denetlenemedi. Yeniden deneyin.',
     'runResults.ranTodayAt': 'Çalıştırıldı: bugün, {time}',
     'runResults.ranOnAt': 'Çalıştırıldı: {date}, {time}',
     'runResults.viewAllRuns': 'Tüm çalıştırmaları gör',

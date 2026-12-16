@@ -9,6 +9,7 @@ import { openOrReuseRunnerTab } from '../../lib/open-runner-tab'
 import NewRunButton from './NewRunButton'
 import { historyRunOrigin, suiteTaskIdsOf } from '../../lib/runner-source-label'
 import type { RunOrigin } from '../../lib/reveal-run-result'
+import { historyRunReport } from '../../lib/history-run-report'
 
 interface RunHistoryRow {
   id: string
@@ -29,6 +30,7 @@ interface RunHistoryRow {
   results_json: string | null
   started_at: number
   scheduled_task_id?: string | null
+  run_plan?: string | null
 }
 
 interface HistoryStats {
@@ -145,35 +147,17 @@ export default function TestsHome({
   const recentSuites = suites.slice(0, 5)
 
   const openReport = (run: RunHistoryRow) => {
-    if (!run.results_json || !onViewReport) return
-    try {
-      const results = JSON.parse(run.results_json) as EndpointRunResult[]
-      const report: RunnerReport = {
-        projectId: run.project_id,
-        startedAt: run.started_at,
-        completedAt: run.started_at + run.duration_ms,
-        totalEndpoints: run.total_endpoints,
-        passedEndpoints: run.passed_endpoints,
-        failedEndpoints: run.failed_endpoints,
-        totalAssertions: run.total_tests,
-        passedAssertions: run.passed_tests,
-        failedAssertions: run.failed_tests,
-        results,
-        // Resolved in main (issue #307); unknown (null) stays absent → '-'.
-        ...(typeof run.environment_name === 'string'
-          ? { environmentName: run.environment_name }
-          : {}),
-      }
-      onViewReport(
-        results,
-        report,
-        run.started_at,
-        run.source_label || run.source || 'Runner',
-        historyRunOrigin(run, suiteTaskIdsOf(tasks)),
-      )
-    } catch {
-      /* invalid */
-    }
+    if (!onViewReport) return
+    // Same builder as All Runs: the report carries the run's plan (issue #361).
+    const opened = historyRunReport(run)
+    if (!opened) return
+    onViewReport(
+      opened.results,
+      opened.report,
+      run.started_at,
+      run.source_label || run.source || 'Runner',
+      historyRunOrigin(run, suiteTaskIdsOf(tasks)),
+    )
   }
 
   const formatStamp = (ts: number) => {

@@ -441,6 +441,8 @@ const api = {
       ipcRenderer.invoke('runner:historyStats', projectId),
     deleteHistory: (ids: string | string[]): Promise<unknown> =>
       ipcRenderer.invoke('runner:deleteHistory', ids),
+    checkRunPlan: (arg: { projectId: string; plan: unknown }): Promise<unknown> =>
+      ipcRenderer.invoke('runner:checkRunPlan', arg),
   },
 
   // ─── Scheduler ──────────────────────────────────────────────────
