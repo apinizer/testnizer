@@ -13,12 +13,11 @@ import {
   findSecretLikeFields,
   findShadowingGroups,
   findUrls,
-  findVerboseError,
-  isVerboseVersion,
   makeVisible,
   type Hit,
   type TextItem,
 } from './heuristics'
+import { findVerboseError, isVerboseVersion } from '../../lib/security-scan/heuristics'
 import {
   ev,
   info,
@@ -36,7 +35,8 @@ import {
   type ScanContext,
 } from './context'
 import { REFS } from './refs'
-import type { HttpResult } from './wire'
+import { SECURITY_REFS } from '../../lib/security-scan/refs'
+import type { HttpResult } from '../../lib/security-scan/scan-http'
 
 const MAX_LISTED = 25
 
@@ -307,7 +307,7 @@ const errorVerbosity: CheckDef = {
   id: 'disclosure.error_verbosity',
   category: 'disclosure',
   title: 'Error verbosity',
-  refs: [REFS.owaspErrors, REFS.jsonRpc],
+  refs: [SECURITY_REFS.owaspErrors, REFS.jsonRpc],
   run: async (ctx) => {
     let http: HttpResult | undefined
     if (ctx.session.ok && ctx.session.session) {
@@ -354,7 +354,7 @@ const serverHeader: CheckDef = {
   id: 'disclosure.server_header',
   category: 'disclosure',
   title: 'Server / X-Powered-By headers',
-  refs: [REFS.owaspHeaders],
+  refs: [SECURITY_REFS.owaspHeaders],
   run: (ctx) => {
     const origin = ctx.url.origin
     const seen = new Map<string, Set<string>>()
@@ -480,7 +480,8 @@ const rateLimited: CheckDef = {
   id: 'ratelimit.rate_limited',
   category: 'ratelimit',
   title: 'Rate limiting',
-  refs: [REFS.rfc6585, REFS.rateLimitHeaders, REFS.mcpSecurity],
+  exclusive: true,
+  refs: [SECURITY_REFS.rfc6585, SECURITY_REFS.rateLimitHeaders, REFS.mcpSecurity],
   run: async (ctx) => {
     const p = await runRateProbe(ctx)
     if (p.sent === 0) return skipped(noSessionReason(ctx))
@@ -503,6 +504,7 @@ const rateRequests: CheckDef = {
   id: 'ratelimit.requests_sent',
   category: 'ratelimit',
   title: 'Rate-limit probe volume',
+  exclusive: true,
   run: async (ctx) => {
     const p = await runRateProbe(ctx)
     if (p.sent === 0) return skipped(noSessionReason(ctx))
@@ -516,6 +518,7 @@ const rateNotRun: CheckDef = {
   id: 'ratelimit.probe',
   category: 'ratelimit',
   title: 'Rate-limit probe',
+  exclusive: true,
   run: () =>
     skipped(
       'Not run — the rate-limit probe is opt-in because it sends ~30 rapid requests. Enable it only for servers you are authorized to test.',

@@ -19,6 +19,7 @@ import type {
   McpSecurityCategoryId,
   McpSecurityTransport,
 } from '../../../shared/security-scan/mcp-types'
+import type { HttpResult } from '../../lib/security-scan/scan-http'
 import {
   CLIENT_INFO,
   LegacySseSession,
@@ -26,10 +27,9 @@ import {
   MODERN_PROTOCOL_VERSION,
   ModernSession,
   StreamableSession,
-  type HttpResult,
+  type McpScanHttp,
   type RpcOutcome,
   type RpcSession,
-  type ScanHttp,
 } from './wire'
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js'
 
@@ -110,7 +110,7 @@ export interface ScanContext {
   headers: Record<string, string>
   /** The user's headers minus every credential header — unauthenticated probes. */
   anonHeaders: Record<string, string>
-  http: ScanHttp
+  http: McpScanHttp
   /** The authenticated requests carry credentials (a credential header, the Authorization tab, OAuth). */
   authenticated: boolean
   /** Opt-in: checks may call tools (`options.toolInvocationProbe`). */

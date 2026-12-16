@@ -14,7 +14,9 @@ import {
   type ToolLite,
 } from './context'
 import { REFS } from './refs'
-import { MODERN_PROTOCOL_VERSION, modernEnvelope, type HttpResult } from './wire'
+import { SECURITY_REFS } from '../../lib/security-scan/refs'
+import type { HttpResult } from '../../lib/security-scan/scan-http'
+import { MODERN_PROTOCOL_VERSION, modernEnvelope } from './wire'
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
@@ -396,7 +398,7 @@ const corsCheck: CheckDef = {
   id: 'cors.cors_wildcard_with_credentials',
   category: 'cors',
   title: 'CORS policy',
-  refs: [REFS.fetchCors, REFS.mcpSecurity],
+  refs: [SECURITY_REFS.fetchCors, REFS.mcpSecurity],
   run: async (ctx) => {
     const preflight = await ctx.http.send(
       ctx.url.href,
@@ -456,7 +458,7 @@ const HSTS_MIN_MAX_AGE = 15_552_000 // 180 days
 const hsts = headerCheck(
   'headers.hsts',
   'Strict-Transport-Security',
-  [REFS.rfc6797, REFS.owaspHeaders],
+  [SECURITY_REFS.rfc6797, SECURITY_REFS.owaspHeaders],
   (http, ctx) => {
     if (ctx.url.protocol !== 'https:') return skipped('Not applicable — plain HTTP.')
     const value = http.headers.get('strict-transport-security')
@@ -487,7 +489,7 @@ const hsts = headerCheck(
 const nosniff = headerCheck(
   'headers.x_content_type_options',
   'X-Content-Type-Options',
-  [REFS.owaspHeaders],
+  [SECURITY_REFS.owaspHeaders],
   (http) => {
     const value = (http.headers.get('x-content-type-options') ?? '').trim().toLowerCase()
     if (value === 'nosniff') return pass('X-Content-Type-Options: nosniff', ev(http))
@@ -535,7 +537,7 @@ const contentType = headerCheck(
 const cacheControl = headerCheck(
   'headers.cache_control',
   'Cache-Control',
-  [REFS.rfc9111NoStore, REFS.owaspHeaders],
+  [SECURITY_REFS.rfc9111NoStore, SECURITY_REFS.owaspHeaders],
   (http) => {
     const value = http.headers.get('cache-control') ?? ''
     if (/\bno-store\b/i.test(value)) return pass(`Cache-Control: ${value}`, ev(http))

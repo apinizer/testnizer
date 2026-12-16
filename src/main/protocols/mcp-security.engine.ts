@@ -3,7 +3,7 @@
  * of ONE MCP server (Streamable HTTP or legacy HTTP+SSE) the user is
  * authorized to test. Inspired by mcpplaygroundonline.com's scanner.
  *
- * Phases:
+ * Phases (the shared loop, `lib/security-scan/run-scan.ts`):
  *   1. foundation (sequential) — the unauthenticated probe, the
  *      authenticated session (the tab's headers + OAuth token), and the
  *      advertised inventory (tools/list ×2, prompts, resources). On
@@ -12,9 +12,9 @@
  *      the `_meta` envelope + `Mcp-Method` headers), anything else falls back
  *      to the 2025 `initialize` (issue #152);
  *   2. every check except rate limiting, at most 5 at a time (and at most 5
- *      HTTP requests in flight — `ScanHttp`), each request with a hard
+ *      HTTP requests in flight — `McpScanHttp`), each request with a hard
  *      timeout (15 s default);
- *   3. the opt-in rate-limit probe, alone.
+ *   3. the opt-in rate-limit probe (`exclusive`), alone.
  * The session is closed (DELETE) at the end. A cancelled scan reports the
  * unrun checks as `skipped` with `truncated` / `cancelled` set.
  *
@@ -33,8 +33,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
-import { errorMessage, scrub } from './mcp-oauth.engine'
+import { scrub } from './mcp-oauth.engine'
 import {
   inspectTls as defaultInspectTls,
   type TlsInspectOptions,
@@ -48,7 +47,7 @@ import {
   type CheckDef,
   type ScanContext,
 } from './mcp-security/context'
-import { isLoopbackHost, skipped, type CheckOutcome } from '../lib/security-scan/checks'
+import { isLoopbackHost } from '../lib/security-scan/checks'
 import { TRANSPORT_AUTH_CHECKS } from './mcp-security/checks-transport-auth'
 import { CORS_CHECKS, HEADER_CHECKS, PROTOCOL_CHECKS } from './mcp-security/checks-protocol'
 import { DISCLOSURE_CHECKS, INJECTION_CHECKS, rateLimitChecks } from './mcp-security/checks-content'
@@ -57,9 +56,15 @@ import {
   MODERN_DISCLOSURE_CHECKS,
   MODERN_PROTOCOL_CHECKS,
 } from './mcp-security/checks-modern'
-import { assembleCategories, overallGrade, summarize } from '../lib/security-scan/grading'
+import {
+  DEFAULT_SCAN_TIMEOUT_MS,
+  SCAN_CONCURRENCY,
+  runScanChecks,
+} from '../lib/security-scan/run-scan'
 import { withoutCredentials } from '../lib/security-scan/evidence'
-import { ScanHttp, isCredentialHeader } from './mcp-security/wire'
+import type { FetchLike } from '../lib/security-scan/scan-http'
+import { isCredentialHeaderName } from '../lib/credential-headers'
+import { McpScanHttp } from './mcp-security/wire'
 import { applyMcpAuth, type McpAuthOptions } from './mcp-auth'
 import type {
   McpSecurityCategoryId,
@@ -82,8 +87,6 @@ export {
   scoreOf,
 } from '../lib/security-scan/grading'
 
-export const DEFAULT_SCAN_TIMEOUT_MS = 15_000
-export const SCAN_CONCURRENCY = 5
 /**
  * Custom header rows that are protocol plumbing, not credentials — exempt
  * from the value scrub (scrubbing `application/json` would blank every body
@@ -174,14 +177,6 @@ function parseTarget(raw: string): URL {
   return url
 }
 
-async function pool<T>(items: T[], size: number, work: (item: T) => Promise<void>): Promise<void> {
-  let next = 0
-  const workers = Array.from({ length: Math.min(size, items.length) }, async () => {
-    while (next < items.length) await work(items[next++])
-  })
-  await Promise.all(workers)
-}
-
 function isRecord(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
 }
@@ -221,7 +216,7 @@ export async function runMcpSecurityScan(input: McpSecurityScanInput): Promise<M
   const authUrl = new URL(authed.url)
   /** Header names the Authorization tab added — whatever they are called. */
   const authHeaderNames = new Set(Object.keys(headers).filter((k) => !(k in userHeaders)))
-  const http = new ScanHttp({
+  const http = new McpScanHttp({
     fetchFn: input.deps?.fetch ?? ((u, init) => fetch(u, init)),
     signal,
     timeoutMs: input.options.timeoutMs ?? DEFAULT_SCAN_TIMEOUT_MS,
@@ -260,96 +255,40 @@ export async function runMcpSecurityScan(input: McpSecurityScanInput): Promise<M
       authHeaderNames.size > 0 ||
       authUrl.href !== url.href ||
       !!input.oauthSessionId ||
-      Object.keys(headers).some(isCredentialHeader),
+      Object.keys(headers).some(isCredentialHeaderName),
     inspectTls: input.deps?.inspectTls ?? defaultInspectTls,
     session: { ok: false, reason: 'network', error: 'not started' },
     memo: new Map(),
   }
 
-  const checks = checksFor(input.options)
-  const total = checks.length
-  let done = 0
-  const findings = new Map<string, McpSecurityFinding>()
-  const progress = (current: string): void => {
-    try {
-      input.onProgress?.({ done, total, current })
-    } catch {
-      /* a broken consumer must not break the scan */
-    }
-  }
-  const record = (def: CheckDef, outcome: CheckOutcome): void => {
-    const finding = scrub<McpSecurityFinding>(
-      {
-        id: def.id,
-        category: def.category,
-        title: def.title,
-        ...outcome,
-        ...(def.refs?.length ? { refs: def.refs } : {}),
-      },
-      http.secrets,
-    )
-    findings.set(def.id, finding)
-    done++
-    try {
-      input.onFinding?.(finding)
-    } catch {
-      /* consumer errors are not the scan's */
-    }
-  }
-  const runOne = async (def: CheckDef): Promise<void> => {
-    if (signal.aborted) {
-      record(def, skipped('Cancelled before this check ran.'))
-      return
-    }
-    progress(def.title)
-    let outcome: CheckOutcome
-    try {
-      outcome = await def.run(ctx)
-    } catch (err) {
-      outcome = skipped(`The check could not run: ${errorMessage(err)}`)
-    }
-    // A check that finished after Cancel saw aborted requests — not a verdict.
-    if (signal.aborted) outcome = skipped('Cancelled while this check was running.')
-    record(def, outcome)
-    progress('')
-  }
-
-  let unreachable: string | undefined
-  try {
-    progress('Connecting')
-    if (!signal.aborted) ctx.unauth = await probeUnauthenticated(ctx)
-    if (!signal.aborted) ctx.session = await openSession(ctx)
-    if (!signal.aborted && ctx.session.ok) ctx.inventory = await collectInventory(ctx)
-
-    if (
-      !signal.aborted &&
-      ctx.unauth?.http.status === undefined &&
-      ctx.session.init?.http.status === undefined
-    ) {
-      unreachable = `Could not reach ${url.href}: ${ctx.unauth?.http.error ?? ctx.session.error ?? 'no response'}`
-    }
-
-    if (unreachable) {
-      for (const def of checks) {
-        if (def.id === 'transport.https') await runOne(def)
-        else record(def, skipped('Not run — the server could not be reached.'))
+  const result = await runScanChecks({
+    checks: checksFor(input.options),
+    ctx,
+    signal,
+    secrets: http.secrets,
+    categoryOrder: CATEGORY_ORDER,
+    categoryTitles: CATEGORY_TITLES,
+    concurrency: SCAN_CONCURRENCY,
+    foundation: async () => {
+      if (!signal.aborted) ctx.unauth = await probeUnauthenticated(ctx)
+      if (!signal.aborted) ctx.session = await openSession(ctx)
+      if (!signal.aborted && ctx.session.ok) ctx.inventory = await collectInventory(ctx)
+      if (
+        !signal.aborted &&
+        ctx.unauth?.http.status === undefined &&
+        ctx.session.init?.http.status === undefined
+      ) {
+        return `Could not reach ${url.href}: ${ctx.unauth?.http.error ?? ctx.session.error ?? 'no response'}`
       }
-    } else {
-      await pool(
-        checks.filter((c) => c.category !== 'ratelimit'),
-        SCAN_CONCURRENCY,
-        runOne,
-      )
-      for (const def of checks.filter((c) => c.category === 'ratelimit')) await runOne(def)
-    }
-  } finally {
-    await ctx.session.session?.close().catch(() => {})
-  }
-  progress('')
+      return undefined
+    },
+    cleanup: async () => {
+      await ctx.session.session?.close()
+    },
+    ...(input.onFinding ? { onFinding: input.onFinding } : {}),
+    ...(input.onProgress ? { onProgress: input.onProgress } : {}),
+  })
 
-  const categories = assembleCategories(CATEGORY_ORDER, CATEGORY_TITLES, checks, findings)
-  const all = categories.flatMap((c) => c.findings)
-  const { score, grade } = overallGrade(all, !!unreachable)
   const serverInfo = serverInfoOf(ctx.session)
   const report: McpSecurityReport = {
     id: input.scanId ?? `mcp-scan-${randomUUID()}`,
@@ -361,17 +300,17 @@ export async function runMcpSecurityScan(input: McpSecurityScanInput): Promise<M
       host: url.host,
       scheme: url.protocol.replace(/:$/, ''),
     },
-    grade,
-    score,
-    categories,
-    summary: summarize(all),
+    grade: result.grade,
+    score: result.score,
+    categories: result.categories,
+    summary: result.summary,
     ...(serverInfo ? { serverInfo } : {}),
     ...(signal.aborted
       ? { truncated: true, cancelled: true }
       : ctx.inventory?.capped
         ? { truncated: true }
         : {}),
-    ...(unreachable ? { error: unreachable } : {}),
+    ...(result.unreachable ? { error: result.unreachable } : {}),
   }
   return scrub(report, http.secrets)
 }

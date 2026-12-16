@@ -1,11 +1,12 @@
 /**
  * MCP Security Scan (issue #142) — the wire layer.
  *
- * Every byte the scan sends goes through `ScanHttp`: a recording fetch (same
- * redaction policy as the OAuth debugger — credential headers redacted by
- * name AND their values collected for a value scrub of everything that leaves
- * the engine), a hard per-request timeout, the scan's cancel signal, and at
- * most `maxConcurrent` requests in flight.
+ * Every byte the scan sends goes through `McpScanHttp`: the shared recorded
+ * fetch (`lib/security-scan/scan-http.ts` — evidence recording, credential
+ * value collection, per-request timeout, cancel signal, concurrency limit,
+ * the engine's redirect rule) plus MCP's two additions: the OAuth session's
+ * bearer on authenticated requests, and an event-stream answer read until
+ * its JSON-RPC response.
  *
  * The JSON-RPC sessions are deliberately our own, not the SDK `Client`: a
  * scanner must keep reading a server that misbehaves (a JSON-RPC body served
@@ -18,21 +19,17 @@
  * envelope on every request, `Mcp-Method` / `Mcp-Name` headers).
  */
 
-import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js'
-import { isCredentialHeaderName } from '../../lib/credential-headers'
-// The engine's redirect rule (issues #154 / #169): a cross-origin hop drops
-// every credential header, not only the Authorization / Cookie native fetch strips.
-import { fetchFollowingRedirects } from '../mcp.engine'
+import { createMcpOAuthFetch, errorMessage, redactBodyText } from '../mcp-oauth.engine'
+import { bodyPreview } from '../../lib/security-scan/evidence'
 import {
-  anySignal,
-  createMcpOAuthFetch,
-  errorMessage,
-  redactBodyText,
-  redactHeaders,
-} from '../mcp-oauth.engine'
-import { SECRET_QUERY, bodyPreview, redactUrl } from '../../lib/security-scan/evidence'
-import type { SecurityEvidence } from '../../../shared/security-scan/types'
+  ScanHttp,
+  parseSseEvents,
+  tryJson,
+  type HttpResult,
+  type ScanHttpOptions,
+  type SendOptions,
+} from '../../lib/security-scan/scan-http'
 
 export const CLIENT_INFO = { name: 'Testnizer Security Scan', version: '1.0.0' }
 /** The stateless protocol revision (`server/discover`, per-request `_meta` envelope). */
@@ -42,73 +39,8 @@ export const META_PROTOCOL_VERSION = 'io.modelcontextprotocol/protocolVersion'
 export const META_CLIENT_INFO = 'io.modelcontextprotocol/clientInfo'
 export const META_CLIENT_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities'
 export const META_SERVER_INFO = 'io.modelcontextprotocol/serverInfo'
-const CLEANUP_TIMEOUT_MS = 5_000
-/** Raw SSE text kept for a preview while looking for a response id. */
-const SSE_KEEP_CHARS = 64 * 1024
 /** Most of a non-event-stream answer to the legacy SSE GET that is read. */
 const NON_SSE_BODY_BYTES = 64 * 1024
-
-export type Exchange = SecurityEvidence
-
-export interface HttpResult {
-  /** Undefined when no HTTP response arrived (network error / timeout). */
-  status?: number
-  /** Raw response headers (empty on a network error). */
-  headers: Headers
-  /** Body text — for an event stream, the raw SSE text read. */
-  text: string
-  /** Parsed JSON body, or the JSON-RPC message picked out of an event stream. */
-  json?: unknown
-  exchange: Exchange
-  error?: string
-}
-
-/**
- * Credential header names (Authorization, Cookie, X-API-Key,
- * Ocp-Apim-Subscription-Key, …) — the shared rule of `lib/credential-headers`.
- */
-export function isCredentialHeader(name: string): boolean {
-  return isCredentialHeaderName(name)
-}
-
-// ─── SSE parsing ────────────────────────────────────────────
-
-export interface SseEvent {
-  event: string
-  data: string
-}
-
-/** Split complete `\n\n`-terminated SSE events off `buffer`; the incomplete tail is `rest`. */
-export function parseSseEvents(buffer: string): { events: SseEvent[]; rest: string } {
-  const normalized = buffer.replace(/\r\n?/g, '\n')
-  const blocks = normalized.split('\n\n')
-  const rest = blocks.pop() ?? ''
-  const events: SseEvent[] = []
-  for (const block of blocks) {
-    let event = 'message'
-    const data: string[] = []
-    for (const line of block.split('\n')) {
-      if (!line || line.startsWith(':')) continue
-      const idx = line.indexOf(':')
-      const field = idx === -1 ? line : line.slice(0, idx)
-      const value = idx === -1 ? '' : line.slice(idx + 1).replace(/^ /, '')
-      if (field === 'event') event = value
-      else if (field === 'data') data.push(value)
-    }
-    if (data.length > 0) events.push({ event, data: data.join('\n') })
-  }
-  return { events, rest }
-}
-
-function tryJson(text: string): unknown {
-  const trimmed = text.trim()
-  if (!trimmed) return undefined
-  try {
-    return JSON.parse(trimmed) as unknown
-  } catch {
-    return undefined
-  }
-}
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
@@ -120,302 +52,37 @@ function isResponseFor(msg: unknown, id: string | number | undefined): boolean {
   return id === undefined || msg.id === id
 }
 
-// ─── ScanHttp ───────────────────────────────────────────────
+// ─── McpScanHttp ────────────────────────────────────────────
 
-export interface ScanHttpOptions {
-  fetchFn: FetchLike
-  signal: AbortSignal
-  timeoutMs: number
-  maxConcurrent: number
+export interface McpSendOptions extends SendOptions {
+  /** For an event stream: stop reading once the JSON-RPC response with this id arrived. */
+  wantId?: string | number
+}
+
+export interface McpScanHttpOptions extends Omit<
+  ScanHttpOptions<McpSendOptions>,
+  'authFetch' | 'streamMessage'
+> {
   /** OAuth token session (issue #141) put on authenticated requests by `createMcpOAuthFetch`. */
   oauthSessionId?: string
 }
 
-export interface SendOptions {
-  /** Authenticated: the OAuth fetch wraps the recorder (user headers are the caller's). */
-  auth: boolean
-  /** For an event stream: stop reading once the response with this id arrived. */
-  wantId?: string | number
-  /** Status and headers only — the body is cancelled unread (e.g. a GET event stream). */
-  discardBody?: boolean
-  /**
-   * Clean-up request (session DELETE): runs even after Cancel, on its own
-   * short timeout instead of the scan's cancel signal.
-   */
-  detached?: boolean
-}
-
-interface RecordedCall {
-  exchange: Exchange
-  res?: Response
-}
-
-export class ScanHttp {
-  /** Every exchange the scan made, oldest first (redacted). */
-  readonly exchanges: Exchange[] = []
-  /** Credential values seen on the wire — scrubbed from everything the engine emits. */
-  readonly secrets = new Set<string>()
-  requestCount = 0
-  private active = 0
-  private readonly waiting: Array<() => void> = []
-
-  /**
-   * `opts.fetchFn` behind the engine's redirect follower: the scan's own
-   * requests carry the user's headers too, and native fetch would replay a
-   * gateway key (`X-API-Key`, …) to whatever origin a redirect names. A
-   * caller asking for `redirect: 'manual'` (the downgrade / cross-origin
-   * redirect probes) still gets the raw 3xx.
-   */
-  private readonly fetchFn: FetchLike
-
-  constructor(private readonly opts: ScanHttpOptions) {
-    this.fetchFn = fetchFollowingRedirects(opts.fetchFn)
+/**
+ * The shared scan fetch, MCP flavour: authenticated requests carry the OAuth
+ * session's bearer, and an event-stream answer is read until the JSON-RPC
+ * response to `wantId` (any response, or a batch, when there is no id).
+ */
+export class McpScanHttp extends ScanHttp<McpSendOptions> {
+  constructor({ oauthSessionId, ...opts }: McpScanHttpOptions) {
+    super({
+      ...opts,
+      ...(oauthSessionId
+        ? { authFetch: (recorder) => createMcpOAuthFetch(oauthSessionId, recorder) }
+        : {}),
+      streamMessage: (msg, o) =>
+        isResponseFor(msg, o.wantId) || (Array.isArray(msg) && o.wantId === undefined),
+    })
   }
-
-  get signal(): AbortSignal {
-    return this.opts.signal
-  }
-
-  get timeoutMs(): number {
-    return this.opts.timeoutMs
-  }
-
-  noteSecretsOf(headers: Record<string, string>): void {
-    for (const [name, value] of Object.entries(headers)) {
-      if (isCredentialHeader(name)) this.noteSecret(value)
-    }
-  }
-
-  noteUrlSecrets(raw: string): void {
-    try {
-      new URL(raw).searchParams.forEach((v, k) => {
-        if (SECRET_QUERY.test(k)) this.noteSecret(v)
-      })
-    } catch {
-      /* not a URL */
-    }
-  }
-
-  /** Register one credential value to scrub (a header the name rules miss — MCP Auth's API key). */
-  noteSecret(value: string): void {
-    const v = value.trim()
-    if (!v) return
-    this.secrets.add(v)
-    const afterScheme = /^\w+\s+(\S.*)$/.exec(v)?.[1]
-    if (afterScheme) this.secrets.add(afterScheme.trim())
-  }
-
-  private async acquire(): Promise<void> {
-    if (this.active < this.opts.maxConcurrent) {
-      this.active++
-      return
-    }
-    await new Promise<void>((resolve) => this.waiting.push(resolve))
-    this.active++
-  }
-
-  private release(): void {
-    this.active--
-    this.waiting.shift()?.()
-  }
-
-  private recorder(calls: RecordedCall[]): FetchLike {
-    return async (url, init) => {
-      const headers = new Headers(init?.headers)
-      headers.forEach((value, name) => {
-        if (isCredentialHeader(name)) this.noteSecret(value)
-      })
-      this.requestCount++
-      const call: RecordedCall = {
-        exchange: {
-          request: {
-            method: (init?.method ?? 'GET').toUpperCase(),
-            url: redactUrl(String(url)),
-            headers: redactHeaders(headers),
-          },
-        },
-      }
-      calls.push(call)
-      this.exchanges.push(call.exchange)
-      try {
-        call.res = await this.fetchFn(url, init)
-        call.exchange.response = {
-          status: call.res.status,
-          headers: redactHeaders(call.res.headers),
-        }
-        return call.res
-      } catch (err) {
-        call.exchange.error = errorMessage(err)
-        throw err
-      }
-    }
-  }
-
-  private fetchFor(auth: boolean, calls: RecordedCall[]): FetchLike {
-    const rec = this.recorder(calls)
-    return auth && this.opts.oauthSessionId
-      ? createMcpOAuthFetch(this.opts.oauthSessionId, rec)
-      : rec
-  }
-
-  /**
-   * A request whose body is read here: JSON (any content type — parsing is
-   * lenient on purpose), or an event stream read until the response `wantId`
-   * arrives. One slot of the concurrency limit is held throughout.
-   */
-  async send(url: string, init: RequestInit, opts: SendOptions): Promise<HttpResult> {
-    await this.acquire()
-    const calls: RecordedCall[] = []
-    const signal = opts.detached
-      ? AbortSignal.timeout(Math.min(this.opts.timeoutMs, CLEANUP_TIMEOUT_MS))
-      : anySignal([this.opts.signal, AbortSignal.timeout(this.opts.timeoutMs)])
-    try {
-      let res: Response
-      try {
-        res = await this.fetchFor(opts.auth, calls)(url, { ...init, signal })
-      } catch (err) {
-        const exchange = calls[calls.length - 1]?.exchange ?? {
-          request: { method: init.method ?? 'GET', url: redactUrl(url), headers: {} },
-        }
-        if (!exchange.error) exchange.error = errorMessage(err)
-        return { headers: new Headers(), text: '', exchange, error: exchange.error }
-      }
-      const exchange = calls[calls.length - 1].exchange
-      const contentType = res.headers.get('content-type') ?? ''
-      let text = ''
-      let json: unknown
-      try {
-        if (opts.discardBody) {
-          await res.body?.cancel().catch(() => {})
-          if (exchange.response) exchange.response.bodyPreview = '(body not read)'
-          return { status: res.status, headers: res.headers, text, exchange }
-        }
-        if (contentType.includes('text/event-stream')) {
-          ;({ text, json } = await readSseResponse(res, opts.wantId))
-        } else {
-          text = await res.text()
-          json = tryJson(text)
-        }
-      } catch (err) {
-        exchange.error = `Response body not read: ${errorMessage(err)}`
-      }
-      if (exchange.response) {
-        const shown =
-          contentType.includes('text/event-stream') && json !== undefined
-            ? `(event stream) ${JSON.stringify(json)}`
-            : text
-        const preview = bodyPreview(redactBodyText(shown, 'application/json'))
-        if (preview) exchange.response.bodyPreview = preview
-      }
-      return { status: res.status, headers: res.headers, text, json, exchange }
-    } finally {
-      this.release()
-    }
-  }
-
-  /**
-   * A recording `FetchLike` for the SDK's discovery helpers (RFC 9728 / 8414):
-   * timeout + cancel signal + one concurrency slot until the headers arrive.
-   * Every exchange is appended to `sink` as well, so a check can show its
-   * attempts. The body preview is read from a clone (JSON documents only).
-   */
-  fetchLike(sink: Exchange[]): FetchLike {
-    return async (url, init) => {
-      await this.acquire()
-      const calls: RecordedCall[] = []
-      try {
-        const signal = anySignal([
-          init?.signal,
-          this.opts.signal,
-          AbortSignal.timeout(this.opts.timeoutMs),
-        ])
-        try {
-          const res = await this.recorder(calls)(url, { ...init, signal })
-          const exchange = calls[calls.length - 1].exchange
-          const contentType = res.headers.get('content-type') ?? ''
-          if (exchange.response && !contentType.includes('text/event-stream')) {
-            const text = await res
-              .clone()
-              .text()
-              .catch(() => '')
-            const preview = bodyPreview(redactBodyText(text, contentType))
-            if (preview) exchange.response.bodyPreview = preview
-          }
-          return res
-        } finally {
-          const last = calls[calls.length - 1]
-          if (last) sink.push(last.exchange)
-        }
-      } finally {
-        this.release()
-      }
-    }
-  }
-
-  /**
-   * Open a long-lived response (legacy SSE GET stream). Not counted against the
-   * concurrency limit; aborted by `streamSignal` or the scan's cancel signal.
-   */
-  async openStream(
-    url: string,
-    init: RequestInit,
-    auth: boolean,
-    streamSignal: AbortSignal,
-  ): Promise<{ res?: Response; exchange: Exchange; error?: string }> {
-    const calls: RecordedCall[] = []
-    // The connect budget aborts only a fetch still waiting for its headers;
-    // once the stream is open the timer is cleared and the stream lives on.
-    const connect = new AbortController()
-    const timer = setTimeout(
-      () => connect.abort(new Error(`No response within ${this.opts.timeoutMs} ms`)),
-      this.opts.timeoutMs,
-    )
-    const signal = anySignal([this.opts.signal, streamSignal, connect.signal])
-    try {
-      const res = await this.fetchFor(auth, calls)(url, { ...init, signal })
-      return { res, exchange: calls[calls.length - 1].exchange }
-    } catch (err) {
-      const exchange = calls[calls.length - 1]?.exchange ?? {
-        request: { method: 'GET', url: redactUrl(url), headers: {} },
-      }
-      if (!exchange.error) exchange.error = errorMessage(err)
-      return { exchange, error: exchange.error }
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-}
-
-async function readSseResponse(
-  res: Response,
-  wantId: string | number | undefined,
-): Promise<{ text: string; json?: unknown }> {
-  if (!res.body) return { text: '' }
-  const reader = res.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-  let kept = ''
-  let found: unknown
-  try {
-    while (found === undefined) {
-      const { value, done } = await reader.read()
-      if (done) break
-      const chunk = decoder.decode(value, { stream: true })
-      if (kept.length < SSE_KEEP_CHARS) kept += chunk
-      const parsed = parseSseEvents(buffer + chunk)
-      buffer = parsed.rest
-      for (const ev of parsed.events) {
-        const msg = tryJson(ev.data)
-        if (isResponseFor(msg, wantId) || (Array.isArray(msg) && wantId === undefined)) {
-          found = msg
-          break
-        }
-      }
-    }
-  } finally {
-    await reader.cancel().catch(() => {})
-  }
-  return { text: kept, ...(found !== undefined ? { json: found } : {}) }
 }
 
 // ─── JSON-RPC sessions ──────────────────────────────────────
@@ -495,7 +162,7 @@ export class StreamableSession implements RpcSession {
   private sessionId?: string
 
   constructor(
-    private readonly http: ScanHttp,
+    private readonly http: McpScanHttp,
     private readonly url: string,
     private readonly headers: Record<string, string>,
     private readonly auth: boolean,
@@ -584,7 +251,7 @@ export class LegacySseSession implements RpcSession {
   private streamError?: string
 
   constructor(
-    private readonly http: ScanHttp,
+    private readonly http: McpScanHttp,
     private readonly url: string,
     private readonly headers: Record<string, string>,
     private readonly auth: boolean,
@@ -878,7 +545,7 @@ export class ModernSession implements RpcSession {
   supportedVersions: string[] = []
 
   constructor(
-    private readonly http: ScanHttp,
+    private readonly http: McpScanHttp,
     private readonly url: string,
     private readonly headers: Record<string, string>,
     private readonly auth: boolean,

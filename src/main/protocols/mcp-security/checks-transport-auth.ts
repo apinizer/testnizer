@@ -1,8 +1,9 @@
 /**
- * MCP Security Scan (issue #142) — `transport.*` and `auth.*` checks.
+ * MCP Security Scan (issue #142) — `transport.*` and `auth.*` checks. The
+ * transport checks are the shared ones (`lib/security-scan/checks-transport.ts`)
+ * with MCP's wording, references and `initialize` probe.
  */
 
-import { isIP } from 'node:net'
 import {
   discoverAuthorizationServerMetadata,
   discoverOAuthProtectedResourceMetadata,
@@ -14,43 +15,26 @@ import {
 import type { OAuthProtectedResourceMetadata } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js'
 import { errorMessage } from '../mcp-oauth.engine'
-// The engine's own "same party" rule (issue #154): the scan flags exactly the
-// hops on which the client drops credential headers.
-import { isSameParty } from '../mcp.engine'
 import {
+  combine,
   ev,
   info,
   isLoopbackHost,
+  isSuccessStatus,
   pass,
   problem,
   skipped,
   type CheckOutcome,
 } from '../../lib/security-scan/checks'
+import { transportChecks, type TransportProbe } from '../../lib/security-scan/checks-transport'
+import type { Exchange, HttpResult } from '../../lib/security-scan/scan-http'
 import { memo, serverInfoFromResult, type CheckDef, type ScanContext } from './context'
 import { REFS } from './refs'
-import { CLIENT_INFO, type Exchange, type HttpResult } from './wire'
+import { SECURITY_REFS } from '../../lib/security-scan/refs'
+import { CLIENT_INFO } from './wire'
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
-}
-
-const SEVERITY_RANK = { info: 0, low: 1, medium: 2, high: 3, critical: 4 } as const
-
-/** Several problems of one check folded into one outcome: worst status, worst severity. */
-export function combine(
-  problems: Array<{ status: 'fail' | 'warn'; severity: CheckOutcome['severity']; text: string }>,
-  okDetail: string,
-  recommendation: string,
-  evidence?: CheckOutcome['evidence'],
-): CheckOutcome {
-  if (problems.length === 0) return pass(okDetail, evidence)
-  const status = problems.some((p) => p.status === 'fail') ? 'fail' : 'warn'
-  const relevant = problems.filter((p) => p.status === status)
-  const severity = relevant.reduce<CheckOutcome['severity']>(
-    (worst, p) => (SEVERITY_RANK[p.severity] > SEVERITY_RANK[worst] ? p.severity : worst),
-    'info',
-  )
-  return problem(status, severity, problems.map((p) => p.text).join(' '), recommendation, evidence)
 }
 
 function initializeBody(id: string): string {
@@ -62,241 +46,43 @@ function initializeBody(id: string): string {
   })
 }
 
-const isOk = (status: number | undefined): boolean =>
-  status !== undefined && status >= 200 && status < 300
-
 // ─── transport ──────────────────────────────────────────────
 
-const https: CheckDef = {
-  id: 'transport.https',
-  category: 'transport',
-  title: 'HTTPS',
-  refs: [REFS.mcpAuthComms, REFS.mcpSecurity],
-  run: (ctx) => {
-    if (ctx.url.protocol === 'https:') return pass('The server is reached over HTTPS.')
-    if (ctx.loopback) {
-      return info(
-        'Plain HTTP on a loopback address — acceptable for local development. Use HTTPS for any server reachable from other machines.',
-      )
-    }
-    return problem(
-      'fail',
-      'high',
-      'The server is reached over plain HTTP: access tokens, tool arguments and tool results cross the network unencrypted.',
-      'Serve the MCP endpoint over HTTPS (TLS 1.2 or newer). The MCP authorization spec requires HTTPS for every non-loopback endpoint.',
-    )
-  },
-}
-
-const tlsCheck: CheckDef = {
-  id: 'transport.tls',
-  category: 'transport',
-  title: 'TLS version and certificate',
-  refs: [REFS.rfc8446, REFS.mcpAuthComms],
-  run: async (ctx) => {
-    if (ctx.url.protocol !== 'https:') {
-      return skipped('Not applicable — the server is not reached over HTTPS.')
-    }
-    const host = ctx.url.hostname.replace(/^\[|\]$/g, '')
-    const r = await ctx.inspectTls({
-      host,
-      port: ctx.url.port ? Number(ctx.url.port) : 443,
-      ...(isIP(host) ? {} : { servername: host }),
-      timeoutMs: ctx.http.timeoutMs,
-    })
-    if (!r.ok) {
-      return skipped(
-        `TLS handshake did not complete: ${r.error}. The scan presents no client certificate — a server that requires mTLS cannot be inspected here.`,
-      )
-    }
-    const leaf = r.chain[0]
-    const facts = [
-      `protocol ${r.protocol ?? 'unknown'}`,
-      r.cipher ? `cipher ${r.cipher.name}` : '',
-      leaf ? `subject ${leaf.subjectDN}` : '',
-      leaf ? `issuer ${leaf.issuerDN}` : '',
-      leaf ? `valid until ${leaf.notAfter} (${r.daysToExpiry} days)` : '',
-      `hostname ${r.hostnameValid ? 'matches' : 'does NOT match'}`,
-      `chain ${r.authorized ? 'trusted' : `not trusted (${r.authorizationError ?? 'unknown reason'})`}`,
-    ].filter(Boolean)
-    const problems: Parameters<typeof combine>[0] = []
-    if (r.protocol && /^(SSLv|TLSv1(\.1)?$)/.test(r.protocol)) {
-      problems.push({ status: 'fail', severity: 'high', text: `${r.protocol} is obsolete.` })
-    }
-    if (r.expired)
-      problems.push({ status: 'fail', severity: 'high', text: 'The certificate has expired.' })
-    if (r.notYetValid) {
-      problems.push({ status: 'fail', severity: 'high', text: 'The certificate is not valid yet.' })
-    }
-    if (!r.hostnameValid) {
-      problems.push({
-        status: 'fail',
-        severity: 'high',
-        text: `The certificate does not cover ${host}.`,
-      })
-    }
-    if (!r.authorized && !r.expired && r.hostnameValid) {
-      problems.push({
-        status: 'fail',
-        severity: ctx.loopback ? 'low' : 'medium',
-        text: `The chain is not trusted (${r.authorizationError ?? (r.selfSigned ? 'self-signed' : 'unknown')}).`,
-      })
-    }
-    if (!r.expired && r.daysToExpiry <= 14) {
-      problems.push({
-        status: 'warn',
-        severity: 'low',
-        text: `The certificate expires in ${r.daysToExpiry} days.`,
-      })
-    }
-    return combine(
-      problems,
-      `TLS looks good: ${facts.join('; ')}.`,
-      'Use TLS 1.2+ with a certificate from a trusted CA that covers the host name, and renew it before it expires.',
-      { matches: facts },
-    )
-  },
-}
-
-const downgrade: CheckDef = {
-  id: 'transport.downgrade',
-  category: 'transport',
-  title: 'Plain-HTTP downgrade',
-  refs: [REFS.rfc6797, REFS.mcpAuthComms],
-  run: async (ctx) => {
-    if (ctx.url.protocol !== 'https:') {
-      return skipped('Not applicable — the server URL is already plain HTTP.')
-    }
-    // `https://host:8443` → `http://host:8443` would probe the TLS listener
-    // (and always read "refused"); the plain-HTTP port of a custom HTTPS port
-    // is unknowable. Default port 443 → probe port 80.
-    if (ctx.url.port !== '') {
-      return skipped(
-        `Not tested — the server uses an explicit HTTPS port (${ctx.url.port}), so the plain-HTTP port cannot be inferred; probing http:// on the same port would only reach the TLS listener.`,
-      )
-    }
-    const plain = new URL(ctx.url.href)
-    plain.protocol = 'http:'
-    // Never send credentials over plain HTTP: anonymous headers only.
-    const http = await ctx.http.send(
-      plain.href,
-      {
-        method: 'POST',
-        redirect: 'manual',
-        headers: {
-          ...ctx.anonHeaders,
-          'Content-Type': 'application/json',
-          Accept: 'application/json, text/event-stream',
-        },
-        body: initializeBody('tz-scan-downgrade'),
-      },
-      { auth: false },
-    )
-    const status = http.status
-    if (status === undefined) {
-      return pass(`Plain HTTP is refused (${http.error ?? 'no response'}).`, ev(http))
-    }
-    if (status >= 300 && status < 400) {
-      const location = http.headers.get('location') ?? ''
-      if (/^https:\/\//i.test(location)) {
-        return pass(`Plain HTTP redirects to HTTPS (${status} → ${location}).`, ev(http))
-      }
-      return problem(
-        'fail',
-        'medium',
-        `Plain HTTP answers ${status} with Location "${location || '(none)'}" — not a redirect to HTTPS.`,
-        'Refuse plain HTTP or redirect it to the HTTPS URL, and send Strict-Transport-Security.',
-        ev(http),
-      )
-    }
-    if (isOk(status)) {
-      const servesMcp = isRecord(http.json) && isRecord(http.json.result)
-      return problem(
-        'fail',
-        servesMcp ? 'high' : 'medium',
-        servesMcp
-          ? `The MCP endpoint also answers initialize over plain HTTP (${plain.href} → ${status}).`
-          : `${plain.href} answers ${status} over plain HTTP instead of refusing or redirecting.`,
-        'Refuse plain HTTP or redirect it to HTTPS, and send Strict-Transport-Security so clients never retry over HTTP.',
-        ev(http),
-      )
-    }
-    if (status === 401 || status === 403) {
-      return problem(
-        'warn',
-        'medium',
-        `The endpoint is served over plain HTTP too and asks for credentials (HTTP ${status}) — a client pointed at http:// would send its token unencrypted.`,
-        'Refuse plain HTTP or redirect it to HTTPS.',
-        ev(http),
-      )
-    }
-    return pass(`Plain HTTP answers ${status} — the MCP endpoint is not served over it.`, ev(http))
-  },
-}
-
 /**
- * Issue #169: the MCP endpoint itself redirects to another origin. A client
- * that follows it must either replay its credential headers to that origin
- * or drop them (Testnizer drops them since issue #154 — and then fails to
- * authenticate). One anonymous probe with `redirect: 'manual'`: the
- * `initialize` POST on Streamable HTTP, the event-stream GET on legacy SSE.
- * Never carries credentials.
+ * The shared `transport.*` checks, MCP flavour. Both probes are the anonymous
+ * `initialize` POST of Streamable HTTP; the cross-origin redirect probe on
+ * legacy SSE is the event-stream GET (issue #169).
  */
-const crossOriginRedirect: CheckDef = {
-  id: 'transport.cross_origin_redirect',
+const MCP_TRANSPORT_CHECKS: CheckDef[] = transportChecks<CheckDef['category'], ScanContext>({
   category: 'transport',
-  title: 'Cross-origin redirect',
-  refs: [REFS.mcpSecurity, REFS.mcpTransports],
-  run: async (ctx) => {
-    const sse = ctx.transport === 'sse'
-    const http = await ctx.http.send(
-      ctx.url.href,
-      sse
-        ? {
-            method: 'GET',
-            redirect: 'manual',
-            headers: { ...ctx.anonHeaders, Accept: 'text/event-stream' },
-          }
-        : {
-            method: 'POST',
-            redirect: 'manual',
-            headers: {
-              ...ctx.anonHeaders,
-              'Content-Type': 'application/json',
-              Accept: 'application/json, text/event-stream',
-            },
-            body: initializeBody('tz-scan-redirect'),
-          },
-      { auth: false, discardBody: true },
-    )
-    const status = http.status
-    if (status === undefined) {
-      return skipped(`The endpoint did not answer: ${http.error ?? 'no response'}.`)
-    }
-    const location = status >= 300 && status < 400 ? http.headers.get('location') : null
-    if (!location)
-      return pass(`The MCP endpoint answers without a redirect (HTTP ${status}).`, ev(http))
-    let target: URL
-    try {
-      target = new URL(location, ctx.url)
-    } catch {
-      return pass(`HTTP ${status} with an unusable Location — no redirect is followed.`, ev(http))
-    }
-    if (isSameParty(ctx.url, target)) {
-      return pass(
-        `The MCP endpoint redirects within its own origin (${status} → ${target.pathname}); clients keep their credentials.`,
-        ev(http),
-      )
-    }
-    return problem(
-      'warn',
-      'medium',
-      `The MCP endpoint redirects to another origin (${ctx.url.origin} → ${target.origin}, HTTP ${status}). A client following it must either send its credential headers to ${target.origin} or drop them and fail to authenticate.`,
-      `Configure clients with the final MCP URL (${target.origin}${target.pathname}), or keep the redirect within ${ctx.url.origin}.`,
-      ev(http),
-    )
+  protocol: 'MCP',
+  plainHttpExposes: 'access tokens, tool arguments and tool results',
+  httpsRecommendation:
+    'Serve the MCP endpoint over HTTPS (TLS 1.2 or newer). The MCP authorization spec requires HTTPS for every non-loopback endpoint.',
+  refs: {
+    https: [REFS.mcpAuthComms, REFS.mcpSecurity],
+    tls: [SECURITY_REFS.rfc8446, REFS.mcpAuthComms],
+    downgrade: [SECURITY_REFS.rfc6797, REFS.mcpAuthComms],
+    crossOriginRedirect: [REFS.mcpSecurity, REFS.mcpTransports],
   },
-}
+  probe: (ctx, check): TransportProbe => {
+    if (check === 'crossOriginRedirect' && ctx.transport === 'sse') {
+      return { method: 'GET', headers: { Accept: 'text/event-stream' } }
+    }
+    return {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: initializeBody(check === 'downgrade' ? 'tz-scan-downgrade' : 'tz-scan-redirect'),
+    }
+  },
+  plainHttpServes: {
+    operation: 'initialize',
+    matches: (http) => isRecord(http.json) && isRecord(http.json.result),
+  },
+})
 
 // ─── auth ───────────────────────────────────────────────────
 
@@ -317,7 +103,7 @@ const unauthInitialize: CheckDef = {
     if (status === 401 || status === 403) {
       return pass(`An unauthenticated handshake is rejected with HTTP ${status}.`, evidence)
     }
-    if (isOk(status)) {
+    if (isSuccessStatus(status)) {
       const serverInfo = serverInfoFromResult(u.result)
       const name = typeof serverInfo?.name === 'string' ? serverInfo.name : ''
       if (!u.result) {
@@ -348,7 +134,7 @@ const wwwAuthenticate: CheckDef = {
   id: 'auth.www_authenticate',
   category: 'auth',
   title: 'WWW-Authenticate challenge',
-  refs: [REFS.rfc9728Header, REFS.rfc6750Challenge, REFS.mcpAuth],
+  refs: [SECURITY_REFS.rfc9728Header, SECURITY_REFS.rfc6750Challenge, REFS.mcpAuth],
   run: (ctx) => {
     const u = ctx.unauth
     if (!u || u.http.status === undefined)
@@ -446,7 +232,7 @@ const prmReachable: CheckDef = {
   id: 'auth.prm_reachable',
   category: 'auth',
   title: 'Protected Resource Metadata (RFC 9728)',
-  refs: [REFS.rfc9728, REFS.mcpAuth],
+  refs: [SECURITY_REFS.rfc9728, REFS.mcpAuth],
   run: async (ctx) => {
     const prm = await discoverPrm(ctx)
     if (prm.state === 'na') {
@@ -494,7 +280,7 @@ const asMetadata: CheckDef = {
   id: 'auth.as_metadata',
   category: 'auth',
   title: 'Authorization server metadata (RFC 8414)',
-  refs: [REFS.rfc8414, REFS.rfc7636, REFS.mcpAuth],
+  refs: [SECURITY_REFS.rfc8414, SECURITY_REFS.rfc7636, REFS.mcpAuth],
   run: async (ctx) => {
     const prm = await discoverPrm(ctx)
     if (prm.state !== 'ok' || !prm.doc) {
@@ -586,7 +372,7 @@ const tokenInQuery: CheckDef = {
   id: 'auth.token_in_query',
   category: 'auth',
   title: 'Access token in the query string',
-  refs: [REFS.rfc6750Query, REFS.mcpAuthTokens],
+  refs: [SECURITY_REFS.rfc6750Query, REFS.mcpAuthTokens],
   run: async (ctx) => {
     const status = ctx.unauth?.http.status
     if (status === undefined) return skipped('No response to the unauthenticated probe.')
@@ -621,7 +407,7 @@ const tokenInQuery: CheckDef = {
     if (http.status === undefined) return skipped(`No response (${http.error ?? 'unknown error'}).`)
     const recommendation =
       'Accept access tokens only in the Authorization header (RFC 6750 §2.1); MCP servers must not accept tokens in the URI query string.'
-    if (isOk(http.status)) {
+    if (isSuccessStatus(http.status)) {
       return problem(
         'fail',
         'high',
@@ -645,10 +431,7 @@ const tokenInQuery: CheckDef = {
 }
 
 export const TRANSPORT_AUTH_CHECKS: CheckDef[] = [
-  https,
-  tlsCheck,
-  downgrade,
-  crossOriginRedirect,
+  ...MCP_TRANSPORT_CHECKS,
   unauthInitialize,
   wwwAuthenticate,
   prmReachable,

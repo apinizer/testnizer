@@ -19,14 +19,16 @@ import {
   findSecretLikeFields,
   findShadowingGroups,
   findUrls,
-  findVerboseError,
   isSecretLikeName,
-  VERBOSE_ERROR_MAX_CHARS,
-  VERBOSE_ERROR_RULES,
-  isVerboseVersion,
   makeVisible,
   shadowKey,
 } from '../../src/main/protocols/mcp-security/heuristics'
+import {
+  VERBOSE_ERROR_MAX_CHARS,
+  VERBOSE_ERROR_RULES,
+  findVerboseError,
+  isVerboseVersion,
+} from '../../src/main/lib/security-scan/heuristics'
 import type {
   McpSecuritySeverity,
   McpSecurityStatus,

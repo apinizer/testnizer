@@ -22,7 +22,7 @@ import {
   type McpSecurityReport,
   type McpSecurityScanInput,
 } from '../../src/main/protocols/mcp-security.engine'
-import { LegacySseSession, ScanHttp } from '../../src/main/protocols/mcp-security/wire'
+import { LegacySseSession, McpScanHttp } from '../../src/main/protocols/mcp-security/wire'
 
 const BEARER = 'tok-hardening-0123456789abcdef'
 
@@ -47,8 +47,8 @@ async function listen(handler: http.RequestListener): Promise<{ origin: string; 
   return { origin: `http://127.0.0.1:${port}`, port }
 }
 
-function scanHttp(timeoutMs: number): ScanHttp {
-  return new ScanHttp({
+function scanHttp(timeoutMs: number): McpScanHttp {
+  return new McpScanHttp({
     fetchFn: (url, init) => fetch(url, init),
     signal: new AbortController().signal,
     timeoutMs,
