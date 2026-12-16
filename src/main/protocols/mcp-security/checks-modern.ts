@@ -17,6 +17,7 @@
 import { ev, info, pass, problem, skipped, type CheckOutcome } from '../../lib/security-scan/checks'
 import { noSessionReason, type CheckDef, type ScanContext, type ToolLite } from './context'
 import { REFS } from './refs'
+import { SECURITY_REFS } from '../../lib/security-scan/refs'
 import { CLIENT_INFO, MODERN_PROTOCOL_VERSION, type RpcOutcome } from './wire'
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -235,7 +236,7 @@ const cacheScopePublic: CheckDef = {
   id: 'disclosure.cache_scope_public_with_auth',
   category: 'disclosure',
   title: 'Authenticated results marked cacheable by shared caches',
-  refs: [REFS.mcp2026Changelog, REFS.rfc9111NoStore],
+  refs: [REFS.mcp2026Changelog, SECURITY_REFS.rfc9111NoStore],
   run: (ctx) => {
     const blocked = needsModern(ctx)
     if (blocked) return blocked

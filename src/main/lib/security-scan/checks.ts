@@ -27,6 +27,16 @@ export interface ScanCheckDef<C extends string, Ctx> {
   title: string
   /** Spec / RFC URLs. */
   refs?: string[]
+  /**
+   * Reads nothing but the target URL, so it still runs when the target never
+   * answered (`transport.https`); every other check is then `skipped`.
+   */
+  offline?: boolean
+  /**
+   * Runs alone, after every other check (a burst of requests that would
+   * skew the others — MCP's rate-limit probe).
+   */
+  exclusive?: boolean
   run: (ctx: Ctx) => Promise<CheckOutcome> | CheckOutcome
 }
 
@@ -73,6 +83,35 @@ export function problem(
 ): CheckOutcome {
   return { status, severity, detail, recommendation, ...(evidence ? { evidence } : {}) }
 }
+
+const SEVERITY_RANK: Readonly<Record<SecuritySeverity, number>> = {
+  info: 0,
+  low: 1,
+  medium: 2,
+  high: 3,
+  critical: 4,
+}
+
+/** Several problems of one check folded into one outcome: worst status, worst severity. */
+export function combine(
+  problems: Array<{ status: 'fail' | 'warn'; severity: SecuritySeverity; text: string }>,
+  okDetail: string,
+  recommendation: string,
+  evidence?: SecurityEvidence,
+): CheckOutcome {
+  if (problems.length === 0) return pass(okDetail, evidence)
+  const status = problems.some((p) => p.status === 'fail') ? 'fail' : 'warn'
+  const relevant = problems.filter((p) => p.status === status)
+  const severity = relevant.reduce<SecuritySeverity>(
+    (worst, p) => (SEVERITY_RANK[p.severity] > SEVERITY_RANK[worst] ? p.severity : worst),
+    'info',
+  )
+  return problem(status, severity, problems.map((p) => p.text).join(' '), recommendation, evidence)
+}
+
+/** An HTTP 2xx (undefined = no response). */
+export const isSuccessStatus = (status: number | undefined): boolean =>
+  status !== undefined && status >= 200 && status < 300
 
 /**
  * Evidence of one recorded exchange (plus what a heuristic matched): a
