@@ -32,6 +32,7 @@ import {
 import { normaliseTlsVersion, isLegacyTlsVersion, type TlsOptions } from '../lib/tls-presets'
 import { executeViaCurl, shouldUseCurlSidecar } from './curl-shim'
 import { resolveBodyFilePaths } from '../lib/working-directory'
+import { normalizeBinaryBody } from '../../shared/binary-body'
 
 // ─── Types (main-process local, mirrors renderer types) ──────
 
@@ -1156,8 +1157,10 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
   // A RELATIVE form-data file / binary body path (a Postman import's) reads
   // from the project's Working directory — here, before either transport, so
   // Send, Run and the curl sidecar resolve it the same way (issue #276).
+  // A row an older Postman import wrote keeps the file path in `content`
+  // (issue #357): read it as `binaryPath` first, so it resolves and sends.
   try {
-    const body = await resolveBodyFilePaths(options.body, options.projectId)
+    const body = await resolveBodyFilePaths(normalizeBinaryBody(options.body), options.projectId)
     if (body !== options.body) options = { ...options, body }
   } catch (e) {
     return {

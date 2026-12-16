@@ -28,6 +28,7 @@ import {
   userHeaderRecord,
 } from '../http-auto-headers'
 import { buildSnippetUrl, encodeQueryPart } from './url'
+import { binaryBodyPath } from '../binary-body'
 import type {
   CodegenBody,
   CodegenHeader,
@@ -100,7 +101,9 @@ function normalizeBody(body: CodegenInputBody | undefined): CodegenBody | undefi
     return parts.length > 0 ? { mode: 'form-data', parts } : undefined
   }
   if (body.type === 'binary') {
-    return body.binaryPath ? { mode: 'binary', path: body.binaryPath } : undefined
+    // `binaryPath`, or a legacy row's `content` path (issue #357).
+    const path = binaryBodyPath(body)
+    return path ? { mode: 'binary', path } : undefined
   }
   return undefined
 }

@@ -207,10 +207,10 @@ describe('mapPostmanBodyToUi', () => {
     expect(JSON.parse(result.content!)).toEqual({ query: 'query{x}', variables: { v: 1 } })
   })
 
-  it('maps file upload as binary with src hint', () => {
+  it('maps a file upload to a binary body with the path in binaryPath (issue #357)', () => {
     expect(mapPostmanBodyToUi({ mode: 'file', file: { src: '/tmp/x' } })).toEqual({
       type: 'binary',
-      content: '/tmp/x',
+      binaryPath: '/tmp/x',
     })
   })
 })

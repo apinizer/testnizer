@@ -5,12 +5,14 @@
  */
 import { isAbsolute } from 'path'
 import type Database from 'better-sqlite3'
+import { binaryBodyPath } from '../../shared/binary-body'
 
 /** The body fields that name files on disk (http.engine `RequestBody`). */
 export interface FileBodyLike {
   type: string
   formData?: Array<{ key?: string; enabled?: boolean; type?: string; filePath?: string }>
   binaryPath?: string
+  content?: string
 }
 
 /** Enabled, named file parts of a form-data body: what the engine opens. */
@@ -25,7 +27,9 @@ export function readableFormParts<B extends FileBodyLike>(body: B): NonNullable<
 export function bodyFilePaths(body: FileBodyLike | undefined): string[] {
   if (!body) return []
   const paths = readableFormParts(body).map((i) => i.filePath as string)
-  if (body.type === 'binary' && body.binaryPath) paths.push(body.binaryPath)
+  // `binaryPath`, or a legacy row's `content` path (issue #357).
+  const binary = binaryBodyPath(body)
+  if (binary) paths.push(binary)
   return paths
 }
 

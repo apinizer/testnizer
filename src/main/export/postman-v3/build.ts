@@ -41,6 +41,7 @@ import {
   type SoapTransportMeta,
 } from '../../../shared/soap-transport'
 import type { ExportSkippedItem } from '../../../shared/collection-export'
+import { binaryBodyPath } from '../../../shared/binary-body'
 import { authToV3 } from './auth'
 import type { ExampleRow, ExportFolder, ExportRequest, ExportTree, Json } from './rows'
 
@@ -146,7 +147,9 @@ function body(b: unknown): Json | undefined {
   }
   if (type === 'urlencoded') return { type: 'urlencoded', content: rows(b.urlEncoded) }
   if (type === 'binary') {
-    const src = str(b.binaryPath) || str(b.content)
+    // `binaryPath`, or a legacy row's `content` path (issue #357).
+    const src =
+      binaryBodyPath({ type, binaryPath: str(b.binaryPath), content: str(b.content) }) ?? ''
     return { type: 'file', content: src ? { src } : {} }
   }
   return undefined

@@ -16,7 +16,11 @@ export interface UiBody {
     filePath?: string
   }>
   urlEncoded?: Array<{ id: string; key: string; value: string; enabled: boolean }>
+  /** A file body's path (issue #357) — what the Body tab and the engine read. */
+  binaryPath?: string
 }
+
+type FormRow = NonNullable<UiBody['formData']>[number]
 
 /**
  * Map one body. `label` + `warnings` name what could not be carried: an
@@ -87,34 +91,39 @@ function mapMode(body: PostmanBody, label: string, warnings: string[]): UiBody {
       }
       const formData = parts
         .filter((fd) => fd && typeof fd === 'object')
-        .map((fd) => {
+        .flatMap((fd): FormRow[] => {
           const isFile = (fd.type ?? '').toLowerCase() === 'file'
-          const filePath = Array.isArray(fd.src) ? fd.src[0] : fd.src
           if (isFile) {
             // For file fields the human-readable filename goes in `value`
             // and the path the main process opens lives in `filePath`.
-            const fileName = filePath ? (filePath.split(/[\\/]/).pop() ?? filePath) : ''
-            return {
+            // Several files under one key (`src: [a, b]`) are one part each
+            // with that key — what Postman sends (issue #357).
+            const paths = (Array.isArray(fd.src) ? fd.src : [fd.src]).filter(
+              (src): src is string => typeof src === 'string' && src !== '',
+            )
+            return (paths.length > 0 ? paths : [undefined]).map((filePath) => ({
               id: genKvId(),
               key: toText(fd.key),
-              value: fileName,
+              value: filePath ? (filePath.split(/[\\/]/).pop() ?? filePath) : '',
               enabled: !fd.disabled,
               type: 'file' as const,
-              filePath: filePath ?? undefined,
-            }
+              filePath,
+            }))
           }
-          return {
-            id: genKvId(),
-            key: toText(fd.key),
-            value:
-              fd.value !== undefined && fd.value !== null
-                ? toText(fd.value)
-                : Array.isArray(fd.src)
-                  ? fd.src.join(',')
-                  : toText(fd.src),
-            enabled: !fd.disabled,
-            type: 'text' as const,
-          }
+          return [
+            {
+              id: genKvId(),
+              key: toText(fd.key),
+              value:
+                fd.value !== undefined && fd.value !== null
+                  ? toText(fd.value)
+                  : Array.isArray(fd.src)
+                    ? fd.src.join(',')
+                    : toText(fd.src),
+              enabled: !fd.disabled,
+              type: 'text' as const,
+            },
+          ]
         })
       warnings.push(...absoluteFileWarnings(label, { type: 'form-data', formData }))
       return { type: 'form-data', formData }
@@ -130,10 +139,27 @@ function mapMode(body: PostmanBody, label: string, warnings: string[]): UiBody {
         }))
       return { type: 'urlencoded', urlEncoded }
     }
-    case 'file':
-      // Binary upload — content path can't survive an export, so we record the
-      // hint. The user re-attaches the file in the UI.
-      return { type: 'binary', content: toText(body.file?.src) }
+    case 'file': {
+      // The path goes where the Body tab and the engine read it (issue #357);
+      // it used to land in `content`, so Send / Run sent an empty body.
+      const src = typeof body.file?.src === 'string' ? body.file.src.trim() : ''
+      if (src) {
+        const binary = { type: 'binary', binaryPath: src }
+        warnings.push(...absoluteFileWarnings(label, binary))
+        return binary
+      }
+      const inline = body.file?.content
+      if (typeof inline === 'string' && inline !== '') {
+        warnings.push(
+          `"${label}": the file body has no file path, only inline content; imported as a text body with that content.`,
+        )
+        return { type: 'text', content: inline }
+      }
+      warnings.push(
+        `"${label}": the file body has no file chosen in Postman; choose the file in the Body tab.`,
+      )
+      return { type: 'binary' }
+    }
     default:
       warnings.push(
         `"${label}": body mode "${String(body.mode)}" is not supported; imported without a body.`,
