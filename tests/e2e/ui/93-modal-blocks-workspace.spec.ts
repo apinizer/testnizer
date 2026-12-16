@@ -221,6 +221,7 @@ uiTest.describe('Issue #366 — a toast above a dialog takes its own clicks', ()
   })
 
   uiTest.afterEach(async ({ window }) => {
+    await window.emulateMedia({ reducedMotion: null })
     await dismissOverlays(window)
     if (dir) fs.rmSync(dir, { recursive: true, force: true })
   })
@@ -230,6 +231,11 @@ uiTest.describe('Issue #366 — a toast above a dialog takes its own clicks', ()
     async ({ app, window }) => {
       const file = path.join(dir, 'broken-environment.json')
       fs.writeFileSync(file, '{ this is not json')
+      // The toast slides in from below. A hidden e2e window on Linux (xvfb)
+      // renders no frames, so the slide never finishes and half the toast
+      // stays below the viewport, out of the pointer's reach. Reduced motion
+      // (sonner turns its transitions off) puts it where a user sees it.
+      await window.emulateMedia({ reducedMotion: 'reduce' })
 
       await openEnvModal(window)
       const modal = window.getByTestId('environment-modal')

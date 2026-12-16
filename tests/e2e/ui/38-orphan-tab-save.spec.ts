@@ -42,6 +42,10 @@ async function treeDelete(page: Page, label: string): Promise<void> {
   // optional: folders ask for a typed confirmation, single requests do not; the delete itself is asserted by the callers
   if (await typed.isVisible().catch(() => false)) await typed.fill('delete')
   await page.getByTestId('delete-confirm-btn').click()
+  // The dialog stays open until the delete and the tree refresh finish. While
+  // it is open it owns the keyboard (issue #362), so a Ctrl+S pressed before it
+  // closes is ignored — wait for it, as a user would.
+  await expect(page.getByTestId('delete-confirm-btn')).toBeHidden({ timeout: 10_000 })
   await treeClearSearch(page)
 }
 
