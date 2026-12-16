@@ -693,13 +693,16 @@ export default function TreeNodeComponent({
           action: () => onImport(node),
         })
       }
-      // Folder-level auth + scripts (inherited by descendant requests). Real
-      // folders only — the project root has its own Project Settings modal.
+      // Folder-level auth + scripts (inherited by descendant requests). The
+      // project root is not a folder row: its entry opens Project settings,
+      // the owner of project auth and scripts (issue #368 — the folder dialog
+      // there "saved" into a row that does not exist).
       if (onFolderSettings && isFolder) {
         items.push({
-          label: t('tree.folderSettings'),
+          label: isProjectRoot ? t('tree.projectSettings') : t('tree.folderSettings'),
           icon: SettingsIcon,
           separator: true,
+          testId: isProjectRoot ? 'tree-project-settings' : 'tree-folder-settings',
           action: () => onFolderSettings(node),
         })
       }

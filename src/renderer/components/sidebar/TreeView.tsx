@@ -5,6 +5,7 @@ import { useBranchStore } from '../../stores/branch.store'
 import { useRequestStore } from '../../stores/request.store'
 import { useResponseStore } from '../../stores/response.store'
 import { useTabsStore } from '../../stores/tabs.store'
+import { useUIStore } from '../../stores/ui.store'
 import type {
   TreeNode as TreeNodeType,
   HttpMethod,
@@ -543,7 +544,14 @@ export default function TreeView() {
     id: string
     name: string
   } | null>(null)
+  // The project root (`module`, id `project-<id>`) is not a folder row, so the
+  // folder dialog would save into nothing (issue #368). Project auth and
+  // scripts live in Project settings: open it on Authorization.
   const handleFolderSettings = useCallback((node: TreeNode) => {
+    if (node.type === 'module') {
+      useUIStore.getState().openProjectSettingsAt('authorization')
+      return
+    }
     setFolderSettingsTarget({ id: node.id, name: node.label })
   }, [])
 

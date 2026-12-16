@@ -1,47 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, File as FileIcon } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
+import { responseDownload, saveResponseBody } from '../../lib/response-download'
+import type { ApiResponse } from '../../types'
 import MonacoWrapper from '../shared/MonacoWrapper'
-
-/** Decode a base64 string into a Blob of the given MIME type (null on failure). */
-function base64ToBlob(b64: string, contentType: string): Blob | null {
-  try {
-    const bin = atob(b64)
-    const bytes = new Uint8Array(bin.length)
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-    return new Blob([bytes], { type: contentType || 'application/octet-stream' })
-  } catch {
-    return null
-  }
-}
-
-/** Best-effort file extension for a content type, for the download filename. */
-function extForContentType(ct: string): string {
-  const map: Record<string, string> = {
-    'image/png': 'png',
-    'image/jpeg': 'jpg',
-    'image/jpg': 'jpg',
-    'image/gif': 'gif',
-    'image/webp': 'webp',
-    'image/svg+xml': 'svg',
-    'image/bmp': 'bmp',
-    'image/x-icon': 'ico',
-    'application/pdf': 'pdf',
-    'application/zip': 'zip',
-    'application/gzip': 'gz',
-    'application/octet-stream': 'bin',
-    'application/msword': 'doc',
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
-    'application/vnd.ms-excel': 'xls',
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
-    'audio/mpeg': 'mp3',
-    'audio/wav': 'wav',
-    'audio/ogg': 'ogg',
-    'video/mp4': 'mp4',
-    'video/webm': 'webm',
-  }
-  return map[ct] || 'bin'
-}
 
 function formatBytes(n?: number): string {
   if (n == null) return ''
@@ -55,15 +17,17 @@ function formatBytes(n?: number): string {
  * arrives base64-encoded; we rebuild an in-memory Blob and an object URL so
  * images render inline, PDFs / audio / video play in a frame (CSP allows
  * `blob:` for frame-src / media-src), and anything else offers a Download.
+ *
+ * The bytes and the Download come from `lib/response-download.ts`, the same
+ * helper "Send and Download" uses, so both save the same file (issue #367).
  */
 export default function BinaryResponseView({
-  base64,
+  response,
   contentType,
-  size,
 }: {
-  base64: string
+  response: ApiResponse
+  /** The bare MIME type (`image/png`), already read from the headers. */
   contentType: string
-  size?: number
 }) {
   // Decode to a Blob in a memo (pure — a Blob needs no cleanup), but create and
   // revoke the object URL INSIDE the effect. React StrictMode (dev) mounts the
@@ -74,7 +38,9 @@ export default function BinaryResponseView({
   // broken image and Download saved nothing. Creating + revoking the URL in one
   // effect keeps a live URL across the remount (issue #25).
   const { t } = useTranslation()
-  const blob = useMemo(() => base64ToBlob(base64, contentType), [base64, contentType])
+  const base64 = response.body ?? ''
+  const size = response.bodySize
+  const blob = useMemo(() => responseDownload(response)?.blob ?? null, [response])
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
     if (!blob) {
@@ -96,7 +62,6 @@ export default function BinaryResponseView({
   const isPdf = contentType === 'application/pdf'
   const isAudio = contentType.startsWith('audio/')
   const isVideo = contentType.startsWith('video/')
-  const filename = `response.${extForContentType(contentType)}`
 
   return (
     <div className="flex h-full flex-col">
@@ -132,21 +97,21 @@ export default function BinaryResponseView({
             </button>
           ))}
         </div>
-        {url && (
-          <a
-            href={url}
-            download={filename}
+        {blob && (
+          <button
+            type="button"
+            onClick={() => saveResponseBody(response)}
             data-testid="res-binary-download"
-            className="flex items-center gap-1 rounded px-2 py-[3px]"
+            className="flex cursor-pointer items-center gap-1 rounded px-2 py-[3px]"
             style={{
               color: 'var(--accent-text)',
               background: 'var(--accent-light)',
+              border: 'none',
               fontSize: 13,
-              textDecoration: 'none',
             }}
           >
-            <Download size={13} /> {t('response.binary.download')}
-          </a>
+            <Download size={13} aria-hidden="true" /> {t('response.binary.download')}
+          </button>
         )}
       </div>
 

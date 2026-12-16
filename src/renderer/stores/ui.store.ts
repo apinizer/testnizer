@@ -18,6 +18,9 @@ export type RightPanelTab = 'variables' | 'code'
 /** Settings sections that `openSettingsAt` can open with (see `settingsFocus`). */
 export type SettingsFocus = 'appPasswordSet' | 'appPassword'
 
+/** Project settings panes `openProjectSettingsAt` can open on (`projectSettingsFocus`). */
+export type ProjectSettingsFocus = 'authorization'
+
 // Preset font stacks offered as quick picks. The stored `fontFamily` is always
 // a raw CSS font-family value — users may type any stack they like.
 // `labelKey`: an ordinary word, translated where the preset renders; `label`
@@ -97,6 +100,11 @@ interface UIStore {
   showNewProjectModal: boolean
   showEndpointSaveModal: boolean
   showProjectDetailModal: boolean
+  /**
+   * The pane Project settings opens on, read once when it opens; null =
+   * Overview. Set by the APIs tree root's "Project settings" (issue #368).
+   */
+  projectSettingsFocus: ProjectSettingsFocus | null
   showHistoryPanel: boolean
   showConsolePanel: boolean
   consolePanelMaximized: boolean
@@ -176,6 +184,8 @@ interface UIStore {
   setShowNewProjectModal: (show: boolean) => void
   setShowEndpointSaveModal: (show: boolean) => void
   setShowProjectDetailModal: (show: boolean) => void
+  /** Opens Project settings on a pane (`projectSettingsFocus`). */
+  openProjectSettingsAt: (focus: ProjectSettingsFocus) => void
   setShowHistoryPanel: (show: boolean) => void
   setShowConsolePanel: (show: boolean) => void
   toggleConsolePanel: () => void
@@ -279,6 +289,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   showNewProjectModal: false,
   showEndpointSaveModal: false,
   showProjectDetailModal: false,
+  projectSettingsFocus: null,
   showHistoryPanel: false,
   showConsolePanel: false,
   consolePanelMaximized: false,
@@ -502,7 +513,14 @@ export const useUIStore = create<UIStore>((set, get) => ({
   setShowSaveModal: (show) => set({ showSaveModal: show }),
   setShowNewProjectModal: (show) => set({ showNewProjectModal: show }),
   setShowEndpointSaveModal: (show) => set({ showEndpointSaveModal: show }),
-  setShowProjectDetailModal: (show) => set({ showProjectDetailModal: show }),
+  setShowProjectDetailModal: (show) =>
+    set(
+      show
+        ? { showProjectDetailModal: true }
+        : { showProjectDetailModal: false, projectSettingsFocus: null },
+    ),
+  openProjectSettingsAt: (focus) =>
+    set({ showProjectDetailModal: true, projectSettingsFocus: focus }),
   setShowHistoryPanel: (show) => set({ showHistoryPanel: show }),
   setShowConsolePanel: (show) => set({ showConsolePanel: show }),
   toggleConsolePanel: () => set((s) => ({ showConsolePanel: !s.showConsolePanel })),

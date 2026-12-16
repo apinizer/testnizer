@@ -1004,7 +1004,8 @@ export function registerTestSuiteHandlers(): void {
     ) => {
       try {
         const row = updateFolderSettings(id, settings)
-        if (!row) return { success: false, error: 'Folder not found' }
+        // Same `notFound` marker as `folder:update` (issues #269, #368).
+        if (!row) return { success: false, error: 'Folder not found', notFound: true }
         return { success: true, data: row }
       } catch (e) {
         return { success: false, error: (e as Error).message }

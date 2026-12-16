@@ -6,6 +6,7 @@ import { getDb } from '../db/database'
 import { getSettingsStore } from '../lib/git-config'
 import { syncRunningMocksWithDb } from './mock-runtime-sync'
 import { dropProjectScriptTrust } from '../lib/project-script-trust'
+import { ipcResult, NotFoundError } from '../lib/ipc-helpers'
 
 export function registerProjectHandlers(): void {
   ipcMain.handle('project:list', async (_event, workspaceId: string) => {
@@ -147,14 +148,16 @@ export function registerProjectHandlers(): void {
         pre_script?: string | null
         post_script?: string | null
       },
-    ) => {
-      try {
-        const data = projectRepo.updateFolder(id, payload)
-        return { success: true, data }
-      } catch (e) {
-        return { success: false, error: (e as Error).message }
-      }
-    },
+    ) =>
+      ipcResult(() => {
+        // A missing row is a failure, not `{ success: true }` with no data
+        // (issue #269 rule). The APIs tree's project root (`project-<id>`)
+        // reached here as a "folder", and its Settings dialog reported
+        // "saved" while nothing was stored (issue #368).
+        const row = projectRepo.updateFolder(id, payload)
+        if (!row) throw new NotFoundError('Folder not found')
+        return row
+      }),
   )
 
   ipcMain.handle('folder:delete', async (_event, id: string) => {

@@ -1,8 +1,10 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { useRequestStore } from '../../stores/request.store'
-import { useResponseStore } from '../../stores/response.store'
+import { tabResponse, useResponseStore } from '../../stores/response.store'
 import { useTabsStore } from '../../stores/tabs.store'
 import { useTranslation } from '../../lib/i18n'
+import { saveResponseBody } from '../../lib/response-download'
+import { toast } from '../../lib/toast'
 import { isModEnterChord } from '../../lib/shortcut-chords'
 import { withRunShortcut } from '../../lib/run-shortcut'
 import { editorProtocol } from '../../lib/tab-kind'
@@ -63,30 +65,21 @@ export default function UrlBar() {
     return () => window.removeEventListener('mousedown', handler)
   }, [])
 
+  // Issue #367: the same file the response pane's Download saves — decoded
+  // bytes for a binary body, the Content-Disposition / content-type name
+  // (`lib/response-download.ts`). The response is the one THIS tab's send
+  // produced (issue #76): the user may switch tabs while it is in flight, and
+  // a send that ends without a new response (refused, reload failed) must not
+  // save the previous one.
   const handleSendAndDownload = useCallback(async () => {
     pinIfPreview()
+    const tabId = useTabsStore.getState().activeTabId
+    const before = tabResponse(tabId)
     await sendRequest()
-    const response = useResponseStore.getState().response
-    if (response?.body) {
-      const ct = response.headers?.['content-type'] || 'application/octet-stream'
-      const ext = ct.includes('json')
-        ? '.json'
-        : ct.includes('xml')
-          ? '.xml'
-          : ct.includes('html')
-            ? '.html'
-            : '.txt'
-      const blob = new Blob([response.body], { type: ct })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `response${ext}`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-    }
-  }, [sendRequest])
+    const response = tabResponse(tabId)
+    if (!response || response === before || !response.body) return
+    if (!saveResponseBody(response)) toast.error(t('response.binary.decodeFailed'))
+  }, [sendRequest, t])
 
   return (
     <div
@@ -292,6 +285,7 @@ export default function UrlBar() {
         </button>
         <button
           type="button"
+          data-testid="send-menu-btn"
           onClick={(e) => {
             e.stopPropagation()
             setShowSendDrop((v) => !v)
@@ -378,9 +372,10 @@ export default function UrlBar() {
               {t('urlBar.send')}
             </div>
             <div
+              data-testid="send-and-download"
               onClick={() => {
                 setShowSendDrop(false)
-                handleSendAndDownload()
+                void handleSendAndDownload()
               }}
               style={{
                 display: 'flex',

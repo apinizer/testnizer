@@ -154,9 +154,7 @@ export default function ResponseBody() {
     .trim()
     .toLowerCase()
   if (response?.bodyEncoding === 'base64' && body) {
-    return (
-      <BinaryResponseView base64={body} contentType={binaryContentType} size={response.bodySize} />
-    )
+    return <BinaryResponseView response={response} contentType={binaryContentType} />
   }
 
   return (

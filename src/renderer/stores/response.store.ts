@@ -108,6 +108,15 @@ export const useResponseStore = create<ResponseStore>((set, get) => {
   }
 })
 
+/**
+ * The response held by one tab's slice (`null` = the detached slice), whatever
+ * tab is active now. For code that awaited a send and must read the result of
+ * the tab it started in, not the mirrored `response` of the tab on screen.
+ */
+export function tabResponse(tabId: string | null): ApiResponse | null {
+  return useResponseStore.getState().byTab[keyFor(tabId)]?.response ?? null
+}
+
 /*
  * Follow the active tab.
  *
