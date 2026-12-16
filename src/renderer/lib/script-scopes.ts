@@ -8,7 +8,10 @@
  * `pm.environment.get('aGlobal')` answered on Send. Run had the same merge in
  * its single variable map. Both now keep the scopes apart.
  */
-import { useEnvironmentStore } from '../stores/environment.store'
+import {
+  effectiveVariableValue as effective,
+  useEnvironmentStore,
+} from '../stores/environment.store'
 import { mergeVariableLayers } from '../../shared/variable-layers'
 import type { ScriptRunResult } from './test-runner'
 
@@ -23,11 +26,6 @@ export interface SendScriptWrites {
 
 export function emptyScriptWrites(): SendScriptWrites {
   return { env: {}, globals: {}, vault: {}, locals: {} }
-}
-
-/** Current Value, falling back to Initial Value (environment.store `v()`). */
-function effective(ev: { value?: string; initialValue?: string }): string {
-  return ev.value && ev.value.length > 0 ? ev.value : ev.initialValue || ''
 }
 
 /**
