@@ -132,7 +132,7 @@ interface UiKv {
 }
 
 /** Where the collection-level auth ended up. */
-type AuthPlacement = 'none' | 'folder' | 'project' | 'bake'
+export type AuthPlacement = 'none' | 'folder' | 'project' | 'bake'
 
 interface WalkCtx {
   path: string[]
@@ -145,7 +145,8 @@ interface WalkCtx {
 
 const PROJECT_AUTH_TYPES = new Set(['basic', 'bearer', 'api-key'])
 
-function folderIsEmpty(db: Database, folderId: string): boolean {
+/** An empty folder (the import's new one) can take the collection's auth and scripts. Also the Bruno import's. */
+export function folderIsEmpty(db: Database, folderId: string): boolean {
   const row = db
     .prepare('SELECT auth, pre_script, post_script FROM folders WHERE id = ?')
     .get(folderId) as
@@ -201,8 +202,8 @@ function projectHasAuth(projectId: string): boolean {
   return !!auth?.type && auth.type !== 'none' && auth.type !== 'inherit'
 }
 
-/** Decide where the collection auth lives (see the module comment). */
-function placeCollectionAuth(
+/** Decide where the collection auth lives (see the module comment). Also the Bruno import's. */
+export function placeCollectionAuth(
   db: Database,
   projectId: string,
   rootFolderId: string | null,
@@ -233,9 +234,10 @@ function placeCollectionAuth(
  * Collection-level `event` scripts. APIs import: into the import's own empty
  * folder (they cascade to exactly the collection's requests), else into the
  * project's scripts at the project root (issue #270). Never overwrites an
- * existing script; every case that does not import is reported.
+ * existing script; every case that does not import is reported. Also the
+ * Bruno import's (issue #355).
  */
-function placeCollectionScripts(
+export function placeCollectionScripts(
   db: Database,
   projectId: string,
   rootFolderId: string | null,

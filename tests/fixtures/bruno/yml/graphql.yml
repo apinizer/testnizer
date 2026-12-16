@@ -1,0 +1,31 @@
+info:
+  name: Products query
+  type: graphql
+  seq: 4
+
+graphql:
+  method: POST
+  url: "{{baseUrl}}/graphql"
+  body:
+    query: |-
+      query Products($first: Int) {
+        products(first: $first) { id name }
+      }
+    variables: |-
+      {
+        "first": 5
+      }
+  auth: inherit
+
+runtime:
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "200"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

@@ -1,0 +1,35 @@
+meta {
+  name: Users
+  seq: 2
+}
+
+headers {
+  X-Folder: users
+}
+
+auth {
+  mode: basic
+}
+
+auth:basic {
+  username: {{user}}
+  password: {{pass}}
+}
+
+vars:pre-request {
+  folderVar: f1
+}
+
+script:pre-request {
+  bru.setVar("folderPre", "1");
+}
+
+tests {
+  test("users folder test", function () {
+    expect(res.status).to.be.below(500);
+  });
+}
+
+docs {
+  User endpoints.
+}

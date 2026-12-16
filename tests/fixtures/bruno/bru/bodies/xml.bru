@@ -1,0 +1,21 @@
+meta {
+  name: XML body
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/items.xml
+  body: xml
+  auth: ntlm
+}
+
+auth:ntlm {
+  username: {{ntUser}}
+  password: {{ntPass}}
+  domain: CORP
+}
+
+body:xml {
+  <item><name>Widget</name></item>
+}

@@ -562,6 +562,7 @@ interface ConsoleApi {
 // Collection exports return the file text in `data` and, beside it, the items
 // the format could not carry (issue #197) — see src/shared/collection-export.ts.
 import type { ExportSkippedItem } from '../shared/collection-export'
+import type { BrunoPick } from '../shared/bruno-import'
 import type { HistoryConfigured } from '../shared/history-snapshot'
 import type { SioListenConfig, SioSettings, SioWireArg, WsSettings } from '../shared/realtime'
 import type {
@@ -686,6 +687,18 @@ interface ImportExportApi {
   ): Promise<IpcResult<string | null> & { skipped?: ExportSkippedItem[]; notes?: string[] }>
   pickPostmanFolder(): Promise<IpcResult<PostmanFolderPick | null>>
   importPostmanFolder(payload: {
+    projectId: string
+    handle: string
+    folderId?: string | null
+  }): Promise<IpcResult<ImportResult>>
+  /**
+   * Bruno (issue #355): main shows the dialog — a collection folder, or a
+   * .zip / Bruno JSON export / OpenCollection YAML file — reads the whole
+   * collection and returns a one-time handle + summary (null data = cancelled).
+   */
+  pickBruno(request: { kind: 'file' | 'folder' }): Promise<IpcResult<BrunoPick | null>>
+  /** Import a `pickBruno` pick into the project (the handle is consumed). */
+  importBruno(payload: {
     projectId: string
     handle: string
     folderId?: string | null

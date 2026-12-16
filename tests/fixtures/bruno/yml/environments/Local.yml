@@ -1,0 +1,11 @@
+name: Local
+variables:
+  - name: baseUrl
+    value: http://localhost:3000
+  - name: token
+    value: "{{process.env.SHOP_TOKEN}}"
+  - name: unused
+    value: off
+    disabled: true
+  - secret: true
+    name: apiSecret

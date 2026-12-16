@@ -193,6 +193,31 @@ const IMPORTERS: Importer[] = [
         serverAddress: `${base.host}:443`,
       }),
   },
+  {
+    format: 'bruno',
+    name: 'Bruno JSON export',
+    bases: ALL_BASES,
+    // A file picked in main's dialog (issue #355): the one-time handle goes to the import.
+    run: async (projectId, base) => {
+      const dir = mkdtempSync(join(tmpdir(), 'testnizer-matrix-bruno-'))
+      try {
+        const file = join(dir, 'pets.json')
+        writeFileSync(file, fill('bruno.json', base))
+        vi.mocked(electron.dialog.showOpenDialog).mockResolvedValueOnce({
+          canceled: false,
+          filePaths: [file],
+        })
+        const picked = (await harness.invoke('import:bruno:pick', { kind: 'file' })) as {
+          data?: { handle: string }
+          error?: string
+        }
+        expect(picked.error).toBeUndefined()
+        return await harness.invoke('import:bruno', { projectId, handle: picked.data?.handle })
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  },
   { format: 'soapui', name: 'SoapUI', bases: ALL_BASES, run: viaContent('import:soapui', 'soapui.xml') },
   { format: 'raml', name: 'RAML', bases: ALL_BASES, run: viaContent('import:raml', 'api.raml') },
 ]

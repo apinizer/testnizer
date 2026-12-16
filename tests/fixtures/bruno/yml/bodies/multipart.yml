@@ -1,0 +1,52 @@
+info:
+  name: Multipart body
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{baseUrl}}/upload"
+  body:
+    type: multipart-form
+    data:
+      - name: title
+        type: text
+        value: Avatar
+      - name: avatar
+        type: file
+        value:
+          - files/avatar.png
+          - files/avatar-2x.png
+        contentType: image/png
+      - name: old
+        type: file
+        value:
+          - files/old.png
+        disabled: true
+  auth:
+    type: oauth2
+    flow: authorization_code
+    authorizationUrl: "{{authUrl}}/authorize"
+    accessTokenUrl: "{{authUrl}}/token"
+    callbackUrl: http://localhost:8080/callback
+    credentials:
+      clientId: "{{clientId}}"
+      clientSecret: "{{clientSecret}}"
+      placement: body
+    scope: upload
+    pkce: {}
+    tokenConfig:
+      id: credentials
+      placement:
+        header: Bearer
+      source: access_token
+    settings:
+      autoFetchToken: true
+      autoRefreshToken: false
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

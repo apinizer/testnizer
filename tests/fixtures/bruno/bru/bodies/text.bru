@@ -1,0 +1,30 @@
+meta {
+  name: Text body
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/notes
+  body: text
+  auth: oauth2
+}
+
+auth:oauth2 {
+  grant_type: client_credentials
+  access_token_url: {{authUrl}}/token
+  refresh_token_url: 
+  client_id: {{clientId}}
+  client_secret: {{clientSecret}}
+  scope: notes:write
+  credentials_placement: basic_auth_header
+  credentials_id: credentials
+  token_placement: header
+  token_header_prefix: Bearer
+  auto_fetch_token: true
+  auto_refresh_token: false
+}
+
+body:text {
+  hello notes
+}

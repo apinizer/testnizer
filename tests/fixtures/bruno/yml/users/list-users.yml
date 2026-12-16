@@ -1,0 +1,59 @@
+info:
+  name: List users
+  type: http
+  seq: 1
+  tags:
+    - smoke
+    - users
+
+http:
+  method: GET
+  url: "{{baseUrl}}/users?limit=10"
+  headers:
+    - name: Accept
+      value: application/json
+    - name: X-Trace
+      value: on
+      disabled: true
+  params:
+    - name: limit
+      value: "10"
+      type: query
+    - name: offset
+      value: "0"
+      type: query
+      disabled: true
+  auth: inherit
+
+runtime:
+  variables:
+    - name: page
+      value: "1"
+  scripts:
+    - type: before-request
+      code: |-
+        const util = require('./lib/util.js');
+        bru.setVar("page", bru.getRequestVar("page"));
+        await bru.runRequest("users/get-user");
+    - type: after-response
+      code: bru.setEnvVar("lastList", String(res.getStatus()));
+  assertions:
+    - expression: res.status
+      operator: eq
+      value: "200"
+  actions:
+    - type: set-variable
+      phase: after-response
+      selector:
+        expression: res.body[0].id
+        method: jsonq
+      variable:
+        name: firstId
+        scope: runtime
+
+settings:
+  encodeUrl: true
+  timeout: 5000
+  followRedirects: false
+  maxRedirects: 3
+  forwardAuthorizationHeader: true

@@ -1,11 +1,11 @@
 ---
 title: İçe ve dışa aktarma
-description: Postman, Insomnia, OpenAPI, Swagger, cURL, WSDL, .proto, RAML, SoapUI ve HAR'dan mevcut koleksiyonlarınızı getirin.
+description: Postman, Insomnia, Bruno, OpenAPI, Swagger, cURL, WSDL, .proto, RAML, SoapUI ve HAR'dan mevcut koleksiyonlarınızı getirin.
 order: 1
 section: Kılavuzlar
 ---
 
-Testnizer on giriş formatını kabul eder ve altı formata dışa aktarır. İçe aktarmalar,
+Testnizer on bir giriş formatını kabul eder ve altı formata dışa aktarır. İçe aktarmalar,
 belgelenmiş yüzey için **kayıpsız dönüşüm** amacıyla tasarlanmıştır — yalnızca
 URL ve metod değil, ön/sonrası betikler ve koleksiyon değişkenleri de dahil.
 
@@ -17,6 +17,7 @@ URL ve metod değil, ön/sonrası betikler ve koleksiyon değişkenleri de dahil
 | **Swagger 2.0** | ✓ | — | Salt okunur; dışa aktarma OpenAPI 3.0.3 yayar |
 | **Postman** (v1, v2.0, v2.1, v3) | ✓ | ✓ | Otomatik algılanır. Dışa aktarma v2.1 veya v3 (klasör / JSON). Ortamlar, globals, Postman veri dışa aktarımı ve `.zip` arşivleri de |
 | **Insomnia v4 / v5** | ✓ | ✓ | Form-data dosya alanları, temel ortam → Globaller, betik shim |
+| **Bruno** | ✓ | — | `.bru` ve OpenCollection YAML klasörleri, ikisinin `.zip` arşivi, JSON dışa aktarımı ve tek YAML dosyası |
 | **cURL** | ✓ | ✓ | bash, Windows CMD ve PowerShell komutları; URL çubuğuna yapıştırma; çok parçalı; ANSI-C alıntılama |
 | **WSDL** | ✓ | — | Çoklu servis, çoklu port, SOAP 1.1 + 1.2 çift bağlama |
 | **`.proto`** | ✓ | — | JSON iskelet gövdeli gRPC servisleri |
@@ -147,6 +148,50 @@ tanımı kazanır, sonrakiler raporlanır).
   [Betikler](/tr/docs/scripts#insomnia--bruno)
 - 1.6.0 öncesinde içe aktarılan bir projede temel ortam sıradan bir ortam olarak
   kalır; **Globallere taşı** onu Globaller'e kopyalar
+
+### Bruno
+
+İçe Aktar penceresinde **Bruno** kartını seçin; koleksiyon klasörü için
+**Klasör içe aktar…**, ya da bir dosya seçin:
+
+| Seçtiğiniz | Ne olduğu |
+|---|---|
+| **Klasör içe aktar…** | `bruno.json` (`.bru` dosyaları) ya da `opencollection.yml` (YAML dosyaları) içeren klasör |
+| Bir `.zip` | İki türden birinin sıkıştırılmış koleksiyon klasörü |
+| Bir `.json` dosyası | Bruno koleksiyon dışa aktarımı |
+| Bir `.yml` / `.yaml` dosyası | OpenCollection tek dosyası (Share → Single File) |
+
+Biçime klasörün en üstündeki dosya karar verir: diğer Bruno biçimiyle yazılmış
+dosyalar atlanır ve raporda adlandırılır. İçe aktarmanın oluşturduğu klasörün
+varsayılan adı koleksiyonun adıdır. Gelenler:
+
+- Bruno'nun sırasıyla klasörler ve istekler, sorgu ve yol parametreleri,
+  başlıklar, JSON / XML / metin / form-urlencoded / multipart / dosya gövdeleri
+  (SPARQL gövdesi metin gövdesi olur) ve GraphQL istekleri
+- Basic, Bearer, Digest, NTLM, API anahtarı, AWS Signature v4 ve OAuth 2.0
+  yetkilendirmesi; **inherit** **Inherit from parent** olur. Koleksiyonun
+  yetkilendirmesi ve betikleri Postman'deki gibi yerleştirilir (içe aktarma
+  klasörü ya da proje). Diğer yetkilendirme türleri **No auth** olarak gelir ve
+  raporda listelenir
+- İstek öncesi ve yanıt sonrası betikler ile testler `bru` / `req` / `res`
+  API'siyle çalışır — bkz. [Betikler](/tr/docs/scripts#insomnia--bruno). Tests
+  sekmesinde birebir karşılığı olan doğrulama Tests satırı olur; diğerleri yanıt
+  sonrası betikte `test()` kontrolü olur, kapalı olanlar kapalı kalır
+- İstek ve klasör değişkenleri betiklerin başında `pm.variables.set` satırları
+  olur; koleksiyon değişkenleri projenin [Globaller](/tr/docs/environments#globaller)'ine
+  gider. Klasör ve koleksiyon başlıkları isteklerine kopyalanır
+- Ortamlar proje ortamı olur. **Gizli değerler dosyalarda yoktur** (Bruno onları
+  giren makinede tutar): boş gizli değişken olarak gelir ve raporda adlandırılır.
+  `{{process.env.X}}` metin olarak kalır, `.env` dosyaları okunmaz
+- İstek belgeleri isteğin açıklaması olur; zaman aşımı ve yönlendirme gibi
+  ayarlar korunur. Proxy, istemci sertifikası ve diğer koleksiyon ayarları, gRPC
+  ve WebSocket istekleri, kayıtlı örnekler ve etiketler içe aktarılmaz, raporda
+  listelenir
+
+Gövdedeki göreli dosya yolu **Proje Ayarları → Çalışma dizini**'nden okunur:
+koleksiyon klasörünü seçin. İçe aktarma tek işlemdir; klasör ya da `.zip`
+Postman'deki kurallarla güvenilmeyen girdi sayılır ve betik içeren koleksiyon,
+bu bilgisayarda izin verene kadar betik çalıştırmaz.
 
 ### cURL
 

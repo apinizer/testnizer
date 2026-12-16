@@ -1,0 +1,881 @@
+{
+  "name": "Bruno Shop",
+  "version": "1",
+  "items": [
+    {
+      "type": "folder",
+      "name": "Bodies",
+      "filename": "bodies",
+      "seq": 3,
+      "root": {
+        "request": {
+          "headers": [],
+          "auth": {
+            "mode": "inherit"
+          },
+          "script": {},
+          "vars": {},
+          "tests": ""
+        },
+        "settings": {},
+        "docs": "",
+        "meta": {
+          "name": "Bodies",
+          "seq": 3
+        }
+      },
+      "items": [
+        {
+          "type": "http",
+          "name": "File body",
+          "filename": "file.bru",
+          "seq": 6,
+          "settings": {},
+          "tags": [],
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/blob",
+            "headers": [],
+            "auth": {
+              "wsse": {
+                "username": "{{user}}",
+                "password": "{{pass}}"
+              },
+              "mode": "wsse"
+            },
+            "body": {
+              "file": [
+                {
+                  "contentType": "image/png",
+                  "filePath": "files/avatar.png",
+                  "selected": true
+                },
+                {
+                  "contentType": "image/png",
+                  "filePath": "files/old.png",
+                  "selected": false
+                }
+              ],
+              "mode": "file"
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "",
+            "params": []
+          },
+          "examples": []
+        },
+        {
+          "type": "http",
+          "name": "Form body",
+          "filename": "form.bru",
+          "seq": 4,
+          "settings": {},
+          "tags": [],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/login",
+            "headers": [],
+            "auth": {
+              "oauth2": {
+                "grantType": "password",
+                "accessTokenUrl": "{{authUrl}}/token",
+                "refreshTokenUrl": "",
+                "username": "{{user}}",
+                "password": "{{pass}}",
+                "clientId": "{{clientId}}",
+                "clientSecret": "{{clientSecret}}",
+                "scope": "",
+                "credentialsPlacement": "body",
+                "credentialsId": "credentials",
+                "tokenSource": "access_token",
+                "tokenPlacement": "header",
+                "tokenHeaderPrefix": "Bearer",
+                "tokenQueryKey": "access_token",
+                "autoFetchToken": true,
+                "autoRefreshToken": false
+              },
+              "mode": "oauth2"
+            },
+            "body": {
+              "formUrlEncoded": [
+                {
+                  "name": "user",
+                  "value": "{{user}}",
+                  "enabled": true
+                },
+                {
+                  "name": "remember",
+                  "value": "true",
+                  "enabled": false
+                }
+              ],
+              "mode": "formUrlEncoded"
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "",
+            "params": []
+          },
+          "examples": []
+        },
+        {
+          "type": "http",
+          "name": "JSON body",
+          "filename": "json.bru",
+          "seq": 1,
+          "settings": {},
+          "tags": [],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/items",
+            "headers": [],
+            "auth": {
+              "awsv4": {
+                "accessKeyId": "{{awsKey}}",
+                "secretAccessKey": "{{awsSecret}}",
+                "sessionToken": "{{awsSession}}",
+                "service": "execute-api",
+                "region": "eu-west-1",
+                "profileName": ""
+              },
+              "mode": "awsv4"
+            },
+            "body": {
+              "json": "{\n  \"name\": \"Widget\",\n  \"price\": 9.5\n}",
+              "mode": "json"
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "",
+            "params": []
+          },
+          "examples": []
+        },
+        {
+          "type": "http",
+          "name": "Multipart body",
+          "filename": "multipart.bru",
+          "seq": 5,
+          "settings": {},
+          "tags": [],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/upload",
+            "headers": [],
+            "auth": {
+              "oauth2": {
+                "grantType": "authorization_code",
+                "callbackUrl": "http://localhost:8080/callback",
+                "authorizationUrl": "{{authUrl}}/authorize",
+                "accessTokenUrl": "{{authUrl}}/token",
+                "refreshTokenUrl": "",
+                "clientId": "{{clientId}}",
+                "clientSecret": "{{clientSecret}}",
+                "scope": "upload",
+                "state": "",
+                "pkce": true,
+                "credentialsPlacement": "body",
+                "credentialsId": "credentials",
+                "tokenSource": "access_token",
+                "tokenPlacement": "header",
+                "tokenHeaderPrefix": "Bearer",
+                "tokenQueryKey": "access_token",
+                "autoFetchToken": true,
+                "autoRefreshToken": false
+              },
+              "mode": "oauth2"
+            },
+            "body": {
+              "multipartForm": [
+                {
+                  "name": "title",
+                  "value": "Avatar",
+                  "enabled": true,
+                  "type": "text",
+                  "contentType": ""
+                },
+                {
+                  "name": "avatar",
+                  "value": [
+                    "files/avatar.png",
+                    "files/avatar-2x.png"
+                  ],
+                  "enabled": true,
+                  "type": "file",
+                  "contentType": "image/png"
+                },
+                {
+                  "name": "old",
+                  "value": [
+                    "files/old.png"
+                  ],
+                  "enabled": false,
+                  "type": "file",
+                  "contentType": ""
+                }
+              ],
+              "mode": "multipartForm"
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "",
+            "params": []
+          },
+          "examples": []
+        },
+        {
+          "type": "http",
+          "name": "SPARQL body",
+          "filename": "sparql.bru",
+          "seq": 7,
+          "settings": {},
+          "tags": [],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/sparql",
+            "headers": [],
+            "auth": {
+              "mode": "none"
+            },
+            "body": {
+              "sparql": "SELECT ?s WHERE { ?s ?p ?o } LIMIT 1",
+              "mode": "sparql"
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "",
+            "params": []
+          },
+          "examples": []
+        },
+        {
+          "type": "http",
+          "name": "Text body",
+          "filename": "text.bru",
+          "seq": 3,
+          "settings": {},
+          "tags": [],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/notes",
+            "headers": [],
+            "auth": {
+              "oauth2": {
+                "grantType": "client_credentials",
+                "accessTokenUrl": "{{authUrl}}/token",
+                "refreshTokenUrl": "",
+                "clientId": "{{clientId}}",
+                "clientSecret": "{{clientSecret}}",
+                "scope": "notes:write",
+                "credentialsPlacement": "basic_auth_header",
+                "credentialsId": "credentials",
+                "tokenSource": "access_token",
+                "tokenPlacement": "header",
+                "tokenHeaderPrefix": "Bearer",
+                "tokenQueryKey": "access_token",
+                "autoFetchToken": true,
+                "autoRefreshToken": false
+              },
+              "mode": "oauth2"
+            },
+            "body": {
+              "text": "hello notes",
+              "mode": "text"
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "",
+            "params": []
+          },
+          "examples": []
+        },
+        {
+          "type": "http",
+          "name": "XML body",
+          "filename": "xml.bru",
+          "seq": 2,
+          "settings": {},
+          "tags": [],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/items.xml",
+            "headers": [],
+            "auth": {
+              "ntlm": {
+                "username": "{{ntUser}}",
+                "password": "{{ntPass}}",
+                "domain": "CORP"
+              },
+              "mode": "ntlm"
+            },
+            "body": {
+              "xml": "<item><name>Widget</name></item>",
+              "mode": "xml"
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": "",
+            "params": []
+          },
+          "examples": []
+        }
+      ]
+    },
+    {
+      "type": "graphql",
+      "name": "Products query",
+      "filename": "graphql.bru",
+      "seq": 4,
+      "settings": {},
+      "tags": [],
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/graphql",
+        "headers": [],
+        "auth": {
+          "mode": "inherit"
+        },
+        "body": {
+          "graphql": {
+            "query": "query Products($first: Int) {\n  products(first: $first) { id name }\n}",
+            "variables": "{\n  \"first\": 5\n}"
+          },
+          "mode": "graphql"
+        },
+        "script": {},
+        "vars": {},
+        "assertions": [
+          {
+            "name": "res.status",
+            "value": "eq 200",
+            "enabled": true
+          }
+        ],
+        "tests": "",
+        "docs": "",
+        "params": []
+      },
+      "examples": []
+    },
+    {
+      "type": "http",
+      "name": "Ping",
+      "filename": "ping.bru",
+      "seq": 1,
+      "settings": {},
+      "tags": [],
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/ping",
+        "headers": [],
+        "auth": {
+          "mode": "none"
+        },
+        "body": {
+          "mode": "none"
+        },
+        "script": {},
+        "vars": {},
+        "assertions": [
+          {
+            "name": "res.status",
+            "value": "eq 200",
+            "enabled": true
+          }
+        ],
+        "tests": "",
+        "docs": "Health check.",
+        "params": []
+      },
+      "examples": []
+    },
+    {
+      "type": "folder",
+      "name": "Realtime",
+      "filename": "realtime",
+      "seq": 5,
+      "root": {
+        "request": {
+          "headers": [],
+          "auth": {
+            "mode": "inherit"
+          },
+          "script": {},
+          "vars": {},
+          "tests": ""
+        },
+        "settings": {},
+        "docs": "",
+        "meta": {
+          "name": "Realtime",
+          "seq": 5
+        }
+      },
+      "items": [
+        {
+          "type": "grpc",
+          "name": "Say hello",
+          "filename": "say-hello.bru",
+          "seq": 1,
+          "settings": {},
+          "tags": [],
+          "request": {
+            "method": "/helloworld.Greeter/SayHello",
+            "url": "localhost:50051",
+            "headers": [],
+            "auth": {
+              "mode": "none"
+            },
+            "body": {
+              "mode": "grpc",
+              "grpc": [
+                {
+                  "name": "message 1",
+                  "content": "{\"name\": \"x\"}"
+                }
+              ]
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": ""
+          },
+          "examples": []
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "Users",
+      "filename": "users",
+      "seq": 2,
+      "root": {
+        "request": {
+          "headers": [
+            {
+              "name": "X-Folder",
+              "value": "users",
+              "enabled": true
+            }
+          ],
+          "auth": {
+            "mode": "basic",
+            "basic": {
+              "username": "{{user}}",
+              "password": "{{pass}}"
+            }
+          },
+          "script": {
+            "req": "bru.setVar(\"folderPre\", \"1\");"
+          },
+          "vars": {
+            "req": [
+              {
+                "name": "folderVar",
+                "value": "f1",
+                "enabled": true,
+                "local": false
+              }
+            ]
+          },
+          "tests": "test(\"users folder test\", function () {\n  expect(res.status).to.be.below(500);\n});"
+        },
+        "settings": {},
+        "docs": "User endpoints.",
+        "meta": {
+          "name": "Users",
+          "seq": 2
+        }
+      },
+      "items": [
+        {
+          "type": "folder",
+          "name": "Admin",
+          "filename": "admin",
+          "seq": 3,
+          "root": {
+            "request": {
+              "headers": [],
+              "auth": {
+                "mode": "inherit"
+              },
+              "script": {},
+              "vars": {},
+              "tests": ""
+            },
+            "settings": {},
+            "docs": "",
+            "meta": {
+              "name": "Admin",
+              "seq": 3
+            }
+          },
+          "items": [
+            {
+              "type": "http",
+              "name": "Delete user",
+              "filename": "delete-user.bru",
+              "seq": 1,
+              "settings": {},
+              "tags": [],
+              "request": {
+                "method": "DELETE",
+                "url": "{{baseUrl}}/users/:id",
+                "headers": [],
+                "auth": {
+                  "digest": {
+                    "username": "admin",
+                    "password": "{{adminPass}}"
+                  },
+                  "mode": "digest"
+                },
+                "body": {
+                  "mode": "none"
+                },
+                "script": {},
+                "vars": {},
+                "assertions": [],
+                "tests": "",
+                "docs": "",
+                "params": [
+                  {
+                    "name": "id",
+                    "value": "7",
+                    "enabled": true,
+                    "type": "path"
+                  }
+                ]
+              },
+              "examples": []
+            }
+          ]
+        },
+        {
+          "type": "http",
+          "name": "Get user",
+          "filename": "get-user.bru",
+          "seq": 2,
+          "settings": {},
+          "tags": [],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/users/:id",
+            "headers": [],
+            "auth": {
+              "apikey": {
+                "key": "X-Api-Key",
+                "value": "{{apiKey}}",
+                "placement": "header"
+              },
+              "mode": "apikey"
+            },
+            "body": {
+              "mode": "none"
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [
+              {
+                "name": "res.headers['content-type']",
+                "value": "contains \"json\"",
+                "enabled": true
+              },
+              {
+                "name": "res.body.id",
+                "value": "isDefined",
+                "enabled": true
+              },
+              {
+                "name": "res.body.name",
+                "value": "eq \"Ada\"",
+                "enabled": true
+              },
+              {
+                "name": "res.responseTime",
+                "value": "lt 2000",
+                "enabled": true
+              },
+              {
+                "name": "res.status",
+                "value": "between 200, 299",
+                "enabled": true
+              },
+              {
+                "name": "res(\"name\")",
+                "value": "isString",
+                "enabled": true
+              },
+              {
+                "name": "res.body.email",
+                "value": "isDefined",
+                "enabled": false
+              },
+              {
+                "name": "res.body.age",
+                "value": "gte 18",
+                "enabled": true
+              },
+              {
+                "name": "res.body.role",
+                "value": "in admin, user",
+                "enabled": true
+              }
+            ],
+            "tests": "test(\"has a name\", function () {\n  expect(res.getBody().name).to.be.a(\"string\");\n});",
+            "docs": "",
+            "params": [
+              {
+                "name": "id",
+                "value": "42",
+                "enabled": true,
+                "type": "path"
+              }
+            ]
+          },
+          "examples": []
+        },
+        {
+          "type": "http",
+          "name": "List users",
+          "filename": "list-users.bru",
+          "seq": 1,
+          "settings": {
+            "encodeUrl": true,
+            "timeout": 5000,
+            "followRedirects": false,
+            "maxRedirects": 3
+          },
+          "tags": [
+            "smoke",
+            "users"
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/users?limit=10",
+            "headers": [
+              {
+                "name": "Accept",
+                "value": "application/json",
+                "enabled": true
+              },
+              {
+                "name": "X-Trace",
+                "value": "on",
+                "enabled": false
+              }
+            ],
+            "auth": {
+              "mode": "inherit"
+            },
+            "body": {
+              "mode": "none"
+            },
+            "script": {
+              "req": "const util = require('./lib/util.js');\nbru.setVar(\"page\", bru.getRequestVar(\"page\"));\nawait bru.runRequest(\"users/get-user\");",
+              "res": "bru.setEnvVar(\"lastList\", String(res.getStatus()));"
+            },
+            "vars": {
+              "req": [
+                {
+                  "name": "page",
+                  "value": "1",
+                  "enabled": true,
+                  "local": false
+                }
+              ],
+              "res": [
+                {
+                  "name": "firstId",
+                  "value": "res.body[0].id",
+                  "enabled": true,
+                  "local": false
+                }
+              ]
+            },
+            "assertions": [
+              {
+                "name": "res.status",
+                "value": "eq 200",
+                "enabled": true
+              }
+            ],
+            "tests": "",
+            "docs": "",
+            "params": [
+              {
+                "name": "limit",
+                "value": "10",
+                "enabled": true,
+                "type": "query"
+              },
+              {
+                "name": "offset",
+                "value": "0",
+                "enabled": false,
+                "type": "query"
+              }
+            ]
+          },
+          "examples": []
+        }
+      ]
+    }
+  ],
+  "environments": [
+    {
+      "name": "Local",
+      "variables": [
+        {
+          "name": "baseUrl",
+          "value": "http://localhost:3000",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "token",
+          "value": "{{process.env.SHOP_TOKEN}}",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "unused",
+          "value": "off",
+          "enabled": false,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "apiSecret",
+          "value": "",
+          "enabled": true,
+          "secret": true,
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "name": "Prod",
+      "variables": [
+        {
+          "name": "baseUrl",
+          "value": "https://shop.example.test",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        },
+        {
+          "name": "token",
+          "value": "prod-token",
+          "enabled": true,
+          "secret": false,
+          "type": "text"
+        }
+      ]
+    }
+  ],
+  "root": {
+    "request": {
+      "headers": [
+        {
+          "name": "X-Client",
+          "value": "testnizer-fixture",
+          "enabled": true
+        },
+        {
+          "name": "X-Debug",
+          "value": "1",
+          "enabled": false
+        }
+      ],
+      "auth": {
+        "mode": "bearer",
+        "bearer": {
+          "token": "{{token}}"
+        }
+      },
+      "script": {
+        "req": "bru.setVar(\"collectionPre\", \"1\");",
+        "res": "bru.setVar(\"collectionPost\", \"1\");"
+      },
+      "vars": {
+        "req": [
+          {
+            "name": "apiVersion",
+            "value": "v2",
+            "enabled": true,
+            "local": false
+          }
+        ],
+        "res": [
+          {
+            "name": "lastStatus",
+            "value": "res.status",
+            "enabled": true,
+            "local": false
+          }
+        ]
+      },
+      "tests": "test(\"collection test\", function () {\n  expect(res.status).to.be.a(\"number\");\n});"
+    },
+    "settings": {},
+    "docs": "# Bruno Shop\n\nThe fixture collection of the Bruno import tests."
+  },
+  "brunoConfig": {
+    "version": "1",
+    "name": "Bruno Shop",
+    "type": "collection",
+    "ignore": [
+      "node_modules",
+      ".git",
+      "drafts"
+    ],
+    "scripts": {
+      "moduleWhitelist": [
+        "crypto"
+      ],
+      "flow": "sandwich"
+    },
+    "proxy": {
+      "enabled": true,
+      "protocol": "http",
+      "hostname": "proxy.shop.test",
+      "port": 3128
+    },
+    "clientCertificates": {
+      "enabled": true,
+      "certs": [
+        {
+          "domain": "secure.shop.test",
+          "type": "cert",
+          "certFilePath": "certs/client.pem",
+          "keyFilePath": "certs/client.key",
+          "passphrase": ""
+        }
+      ]
+    },
+    "presets": {
+      "requestType": "http",
+      "requestUrl": "{{baseUrl}}"
+    }
+  },
+  "exportedAt": "2026-12-15T00:00:00.000Z",
+  "exportedUsing": "Bruno/2.15.0"
+}

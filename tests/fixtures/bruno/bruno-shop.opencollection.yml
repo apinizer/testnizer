@@ -1,0 +1,539 @@
+opencollection: 1.0.0
+info:
+  name: Bruno Shop
+  version: '1'
+config:
+  proxy:
+    inherit: false
+    config:
+      protocol: http
+      hostname: proxy.shop.test
+      port: 3128
+  clientCertificates:
+    - domain: secure.shop.test
+      type: pem
+      certificateFilePath: certs/client.pem
+      privateKeyFilePath: certs/client.key
+  environments:
+    - name: Local
+      variables:
+        - name: baseUrl
+          value: http://localhost:3000
+        - name: token
+          value: '{{process.env.SHOP_TOKEN}}'
+        - name: unused
+          value: 'off'
+          disabled: true
+        - secret: true
+          name: apiSecret
+    - name: Prod
+      variables:
+        - name: baseUrl
+          value: https://shop.example.test
+        - name: token
+          value: prod-token
+items:
+  - info:
+      name: Bodies
+      type: folder
+      seq: 3
+    request:
+      auth: inherit
+    items:
+      - info:
+          name: File body
+          type: http
+          seq: 6
+        http:
+          method: PUT
+          url: '{{baseUrl}}/blob'
+          body:
+            type: file
+            data:
+              - filePath: files/avatar.png
+                contentType: image/png
+                selected: true
+              - filePath: files/old.png
+                contentType: image/png
+                selected: false
+          auth:
+            type: wsse
+            username: '{{user}}'
+            password: '{{pass}}'
+        settings:
+          encodeUrl: true
+          timeout: 0
+          followRedirects: true
+          maxRedirects: 5
+          forwardAuthorizationHeader: true
+      - info:
+          name: Form body
+          type: http
+          seq: 4
+        http:
+          method: POST
+          url: '{{baseUrl}}/login'
+          body:
+            type: form-urlencoded
+            data:
+              - name: user
+                value: '{{user}}'
+              - name: remember
+                value: 'true'
+                disabled: true
+          auth:
+            type: oauth2
+            flow: resource_owner_password_credentials
+            accessTokenUrl: '{{authUrl}}/token'
+            credentials:
+              clientId: '{{clientId}}'
+              clientSecret: '{{clientSecret}}'
+              placement: body
+            resourceOwner:
+              username: '{{user}}'
+              password: '{{pass}}'
+            tokenConfig:
+              id: credentials
+              placement:
+                header: Bearer
+              source: access_token
+            settings:
+              autoFetchToken: true
+              autoRefreshToken: false
+        settings:
+          encodeUrl: true
+          timeout: 0
+          followRedirects: true
+          maxRedirects: 5
+          forwardAuthorizationHeader: true
+      - info:
+          name: JSON body
+          type: http
+          seq: 1
+        http:
+          method: POST
+          url: '{{baseUrl}}/items'
+          body:
+            type: json
+            data: |-
+              {
+                "name": "Widget",
+                "price": 9.5
+              }
+          auth:
+            type: awsv4
+            accessKeyId: '{{awsKey}}'
+            secretAccessKey: '{{awsSecret}}'
+            sessionToken: '{{awsSession}}'
+            service: execute-api
+            region: eu-west-1
+            profileName: ''
+        settings:
+          encodeUrl: true
+          timeout: 0
+          followRedirects: true
+          maxRedirects: 5
+          forwardAuthorizationHeader: true
+      - info:
+          name: Multipart body
+          type: http
+          seq: 5
+        http:
+          method: POST
+          url: '{{baseUrl}}/upload'
+          body:
+            type: multipart-form
+            data:
+              - name: title
+                type: text
+                value: Avatar
+              - name: avatar
+                type: file
+                value:
+                  - files/avatar.png
+                  - files/avatar-2x.png
+                contentType: image/png
+              - name: old
+                type: file
+                value:
+                  - files/old.png
+                disabled: true
+          auth:
+            type: oauth2
+            flow: authorization_code
+            authorizationUrl: '{{authUrl}}/authorize'
+            accessTokenUrl: '{{authUrl}}/token'
+            callbackUrl: http://localhost:8080/callback
+            credentials:
+              clientId: '{{clientId}}'
+              clientSecret: '{{clientSecret}}'
+              placement: body
+            scope: upload
+            pkce: {}
+            tokenConfig:
+              id: credentials
+              placement:
+                header: Bearer
+              source: access_token
+            settings:
+              autoFetchToken: true
+              autoRefreshToken: false
+        settings:
+          encodeUrl: true
+          timeout: 0
+          followRedirects: true
+          maxRedirects: 5
+          forwardAuthorizationHeader: true
+      - info:
+          name: SPARQL body
+          type: http
+          seq: 7
+        http:
+          method: POST
+          url: '{{baseUrl}}/sparql'
+          body:
+            type: sparql
+            data: SELECT ?s WHERE { ?s ?p ?o } LIMIT 1
+        settings:
+          encodeUrl: true
+          timeout: 0
+          followRedirects: true
+          maxRedirects: 5
+          forwardAuthorizationHeader: true
+      - info:
+          name: Text body
+          type: http
+          seq: 3
+        http:
+          method: POST
+          url: '{{baseUrl}}/notes'
+          body:
+            type: text
+            data: hello notes
+          auth:
+            type: oauth2
+            flow: client_credentials
+            accessTokenUrl: '{{authUrl}}/token'
+            credentials:
+              clientId: '{{clientId}}'
+              clientSecret: '{{clientSecret}}'
+              placement: basic_auth_header
+            scope: notes:write
+            tokenConfig:
+              id: credentials
+              placement:
+                header: Bearer
+              source: access_token
+            settings:
+              autoFetchToken: true
+              autoRefreshToken: false
+        settings:
+          encodeUrl: true
+          timeout: 0
+          followRedirects: true
+          maxRedirects: 5
+          forwardAuthorizationHeader: true
+      - info:
+          name: XML body
+          type: http
+          seq: 2
+        http:
+          method: POST
+          url: '{{baseUrl}}/items.xml'
+          body:
+            type: xml
+            data: <item><name>Widget</name></item>
+          auth:
+            type: ntlm
+            username: '{{ntUser}}'
+            password: '{{ntPass}}'
+            domain: CORP
+        settings:
+          encodeUrl: true
+          timeout: 0
+          followRedirects: true
+          maxRedirects: 5
+          forwardAuthorizationHeader: true
+  - info:
+      name: Products query
+      type: graphql
+      seq: 4
+    graphql:
+      method: POST
+      url: '{{baseUrl}}/graphql'
+      body:
+        query: |-
+          query Products($first: Int) {
+            products(first: $first) { id name }
+          }
+        variables: |-
+          {
+            "first": 5
+          }
+      auth: inherit
+    runtime:
+      assertions:
+        - expression: res.status
+          operator: eq
+          value: '200'
+    settings:
+      encodeUrl: true
+      timeout: 0
+      followRedirects: true
+      maxRedirects: 5
+      forwardAuthorizationHeader: true
+  - info:
+      name: Ping
+      type: http
+      seq: 1
+    http:
+      method: GET
+      url: '{{baseUrl}}/ping'
+    runtime:
+      assertions:
+        - expression: res.status
+          operator: eq
+          value: '200'
+    settings:
+      encodeUrl: true
+      timeout: 0
+      followRedirects: true
+      maxRedirects: 5
+      forwardAuthorizationHeader: true
+    docs: Health check.
+  - info:
+      name: Realtime
+      type: folder
+      seq: 5
+    request:
+      auth: inherit
+    items:
+      - info:
+          name: Say hello
+          type: grpc
+          seq: 1
+        grpc:
+          url: localhost:50051
+          method: /helloworld.Greeter/SayHello
+          message:
+            - title: message 1
+              message: '{"name": "x"}'
+  - info:
+      name: Users
+      type: folder
+      seq: 2
+    request:
+      headers:
+        - name: X-Folder
+          value: users
+      auth:
+        type: basic
+        username: '{{user}}'
+        password: '{{pass}}'
+      variables:
+        - name: folderVar
+          value: f1
+      scripts:
+        - type: before-request
+          code: bru.setVar("folderPre", "1");
+        - type: tests
+          code: |-
+            test("users folder test", function () {
+              expect(res.status).to.be.below(500);
+            });
+    docs:
+      content: User endpoints.
+      type: text/markdown
+    items:
+      - info:
+          name: Admin
+          type: folder
+          seq: 3
+        request:
+          auth: inherit
+        items:
+          - info:
+              name: Delete user
+              type: http
+              seq: 1
+            http:
+              method: DELETE
+              url: '{{baseUrl}}/users/:id'
+              params:
+                - name: id
+                  value: '7'
+                  type: path
+              auth:
+                type: digest
+                username: admin
+                password: '{{adminPass}}'
+            settings:
+              encodeUrl: true
+              timeout: 0
+              followRedirects: true
+              maxRedirects: 5
+              forwardAuthorizationHeader: true
+      - info:
+          name: Get user
+          type: http
+          seq: 2
+        http:
+          method: GET
+          url: '{{baseUrl}}/users/:id'
+          params:
+            - name: id
+              value: '42'
+              type: path
+          auth:
+            type: apikey
+            key: X-Api-Key
+            value: '{{apiKey}}'
+            placement: header
+        runtime:
+          scripts:
+            - type: tests
+              code: |-
+                test("has a name", function () {
+                  expect(res.getBody().name).to.be.a("string");
+                });
+          assertions:
+            - expression: res.headers['content-type']
+              operator: contains
+              value: '"json"'
+            - expression: res.body.id
+              operator: isDefined
+            - expression: res.body.name
+              operator: eq
+              value: '"Ada"'
+            - expression: res.responseTime
+              operator: lt
+              value: '2000'
+            - expression: res.status
+              operator: between
+              value: 200, 299
+            - expression: res("name")
+              operator: isString
+            - expression: res.body.email
+              operator: isDefined
+              disabled: true
+            - expression: res.body.age
+              operator: gte
+              value: '18'
+            - expression: res.body.role
+              operator: in
+              value: admin, user
+        settings:
+          encodeUrl: true
+          timeout: 0
+          followRedirects: true
+          maxRedirects: 5
+          forwardAuthorizationHeader: true
+      - info:
+          name: List users
+          type: http
+          seq: 1
+          tags:
+            - smoke
+            - users
+        http:
+          method: GET
+          url: '{{baseUrl}}/users?limit=10'
+          headers:
+            - name: Accept
+              value: application/json
+            - name: X-Trace
+              value: 'on'
+              disabled: true
+          params:
+            - name: limit
+              value: '10'
+              type: query
+            - name: offset
+              value: '0'
+              type: query
+              disabled: true
+          auth: inherit
+        runtime:
+          variables:
+            - name: page
+              value: '1'
+          scripts:
+            - type: before-request
+              code: |-
+                const util = require('./lib/util.js');
+                bru.setVar("page", bru.getRequestVar("page"));
+                await bru.runRequest("users/get-user");
+            - type: after-response
+              code: bru.setEnvVar("lastList", String(res.getStatus()));
+          assertions:
+            - expression: res.status
+              operator: eq
+              value: '200'
+          actions:
+            - type: set-variable
+              phase: after-response
+              selector:
+                expression: res.body[0].id
+                method: jsonq
+              variable:
+                name: firstId
+                scope: runtime
+        settings:
+          encodeUrl: true
+          timeout: 5000
+          followRedirects: false
+          maxRedirects: 3
+          forwardAuthorizationHeader: true
+request:
+  headers:
+    - name: X-Client
+      value: testnizer-fixture
+    - name: X-Debug
+      value: '1'
+      disabled: true
+  auth:
+    type: bearer
+    token: '{{token}}'
+  variables:
+    - name: apiVersion
+      value: v2
+  actions:
+    - type: set-variable
+      phase: after-response
+      selector:
+        expression: res.status
+        method: jsonq
+      variable:
+        name: lastStatus
+        scope: runtime
+  scripts:
+    - type: before-request
+      code: bru.setVar("collectionPre", "1");
+    - type: after-response
+      code: bru.setVar("collectionPost", "1");
+    - type: tests
+      code: |-
+        test("collection test", function () {
+          expect(res.status).to.be.a("number");
+        });
+docs:
+  content: |-
+    # Bruno Shop
+
+    The fixture collection of the Bruno import tests.
+  type: text/markdown
+bundled: true
+extensions:
+  bruno:
+    ignore:
+      - node_modules
+      - .git
+      - drafts
+    presets:
+      request:
+        type: http
+        url: '{{baseUrl}}'
+    scripts:
+      flow: sandwich
+    exportedAt: '2026-12-15T00:00:00.000Z'
+    exportedUsing: Bruno/2.15.0

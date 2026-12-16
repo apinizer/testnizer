@@ -1,0 +1,42 @@
+info:
+  name: Form body
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{baseUrl}}/login"
+  body:
+    type: form-urlencoded
+    data:
+      - name: user
+        value: "{{user}}"
+      - name: remember
+        value: "true"
+        disabled: true
+  auth:
+    type: oauth2
+    flow: resource_owner_password_credentials
+    accessTokenUrl: "{{authUrl}}/token"
+    credentials:
+      clientId: "{{clientId}}"
+      clientSecret: "{{clientSecret}}"
+      placement: body
+    resourceOwner:
+      username: "{{user}}"
+      password: "{{pass}}"
+    tokenConfig:
+      id: credentials
+      placement:
+        header: Bearer
+      source: access_token
+    settings:
+      autoFetchToken: true
+      autoRefreshToken: false
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

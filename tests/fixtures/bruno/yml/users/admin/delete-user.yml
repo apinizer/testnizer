@@ -1,0 +1,23 @@
+info:
+  name: Delete user
+  type: http
+  seq: 1
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/users/:id"
+  params:
+    - name: id
+      value: "7"
+      type: path
+  auth:
+    type: digest
+    username: admin
+    password: "{{adminPass}}"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

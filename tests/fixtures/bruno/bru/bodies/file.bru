@@ -1,0 +1,21 @@
+meta {
+  name: File body
+  type: http
+  seq: 6
+}
+
+put {
+  url: {{baseUrl}}/blob
+  body: file
+  auth: wsse
+}
+
+auth:wsse {
+  username: {{user}}
+  password: {{pass}}
+}
+
+body:file {
+  file: @file(files/avatar.png) @contentType(image/png)
+  ~file: @file(files/old.png) @contentType(image/png)
+}

@@ -1,0 +1,59 @@
+{
+  "version": "1",
+  "name": "Pets",
+  "items": [
+    {
+      "type": "http",
+      "name": "List pets",
+      "seq": 1,
+      "request": {
+        "method": "GET",
+        "url": "__BASE__/pets",
+        "headers": [],
+        "params": [],
+        "body": { "mode": "none" },
+        "auth": { "mode": "none" }
+      }
+    },
+    {
+      "type": "http",
+      "name": "Get pet",
+      "seq": 2,
+      "request": {
+        "method": "GET",
+        "url": "__BASE__/pets/{{petId}}",
+        "headers": [],
+        "params": [],
+        "body": { "mode": "none" },
+        "auth": { "mode": "none" }
+      }
+    },
+    {
+      "type": "http",
+      "name": "Get pet by colon",
+      "seq": 3,
+      "request": {
+        "method": "PUT",
+        "url": "__BASE__/pets/:petId",
+        "headers": [],
+        "params": [{ "name": "petId", "value": "42", "type": "path", "enabled": true }],
+        "body": { "mode": "none" },
+        "auth": { "mode": "none" }
+      }
+    },
+    {
+      "type": "graphql",
+      "name": "Search",
+      "seq": 4,
+      "request": {
+        "method": "POST",
+        "url": "__BASE__/graphql",
+        "headers": [{ "name": "X-Gql", "value": "1", "enabled": true }],
+        "params": [],
+        "body": { "mode": "graphql", "graphql": { "query": "query Search { pets { id } }", "variables": "" } },
+        "auth": { "mode": "none" }
+      }
+    }
+  ],
+  "environments": []
+}
