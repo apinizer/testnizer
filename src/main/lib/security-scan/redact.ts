@@ -1,13 +1,12 @@
-import { isCredentialHeaderName } from '../../lib/credential-headers'
-import { REDACTED } from '../mcp-oauth.engine'
-import type { McpSecurityReport } from './types'
+import { REDACTED, isCredentialHeaderName } from '../credential-headers'
+import type { SecurityReport } from '../../../shared/security-scan/types'
 
 /**
  * Re-redact every evidence header map by name — defence in depth for a
  * report about to cross IPC or be exported (the engine already redacted and
- * value-scrubbed it). Returns a deep copy.
+ * value-scrubbed it). Any protocol's report; returns a deep copy.
  */
-export function redactReport<T extends Pick<McpSecurityReport, 'categories'>>(report: T): T {
+export function redactReport<T extends Pick<SecurityReport, 'categories'>>(report: T): T {
   const copy = JSON.parse(JSON.stringify(report)) as T
   const fix = (headers: Record<string, string> | undefined): void => {
     if (!headers || typeof headers !== 'object') return

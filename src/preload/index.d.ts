@@ -1924,20 +1924,12 @@ interface McpOAuthDoneEvent {
 }
 
 // ─── MCP Security Scan (issue #142) ──────────────────────────────
-// Mirrors src/main/protocols/mcp-security/types.ts (the web tsconfig cannot import main).
-
-type McpSecuritySeverity = 'info' | 'low' | 'medium' | 'high' | 'critical'
-type McpSecurityStatus = 'pass' | 'warn' | 'fail' | 'info' | 'skipped'
-type McpSecurityGrade = 'A' | 'B' | 'C' | 'D' | 'F'
-type McpSecurityCategoryId =
-  | 'transport'
-  | 'auth'
-  | 'protocol'
-  | 'injection'
-  | 'disclosure'
-  | 'cors'
-  | 'headers'
-  | 'ratelimit'
+// The report model is shared with main (issue #236): one definition, no mirror.
+import type {
+  McpSecurityFinding,
+  McpSecurityReport,
+  McpSecurityScanOptions,
+} from '../shared/security-scan/mcp-types'
 
 interface McpSecurityScanRequest {
   url: string
@@ -1951,69 +1943,7 @@ interface McpSecurityScanRequest {
   auth?: McpConnectAuth
   /** OAuth 2.1 token session (issue #141); the token never reaches the renderer. */
   oauthSessionId?: string
-  options: {
-    /** Opt-in: ~30 rapid requests over the authenticated session. */
-    rateLimitProbe: boolean
-    /**
-     * Opt-in (issue #152): call read-only tools without arguments to find an
-     * `input_required` one and test `requestState` tampering. Absent = off.
-     */
-    toolInvocationProbe?: boolean
-    /** Per-request timeout, clamped to 1–60 s (default 15 s). */
-    timeoutMs?: number
-  }
-}
-
-/** Evidence of one exchange — credential headers redacted (`Bearer ••••`). */
-interface McpSecurityEvidence {
-  request?: { method: string; url: string; headers: Record<string, string> }
-  response?: { status: number; headers: Record<string, string>; bodyPreview?: string }
-  error?: string
-  /** What a content heuristic matched. */
-  matches?: string[]
-}
-
-interface McpSecurityFinding {
-  /** Stable check id, e.g. `transport.https`. */
-  id: string
-  category: McpSecurityCategoryId
-  title: string
-  severity: McpSecuritySeverity
-  status: McpSecurityStatus
-  detail: string
-  evidence?: McpSecurityEvidence
-  recommendation?: string
-  refs?: string[]
-}
-
-interface McpSecurityReport {
-  id: string
-  startedAt: number
-  finishedAt: number
-  target: { url: string; transport: 'http' | 'sse'; host: string; scheme: string }
-  grade: McpSecurityGrade
-  score: number
-  categories: Array<{
-    id: McpSecurityCategoryId
-    title: string
-    score: number
-    findings: McpSecurityFinding[]
-  }>
-  summary: { pass: number; warn: number; fail: number; info: number; skipped: number }
-  serverInfo?: {
-    name: string
-    version: string
-    protocolVersion: string
-    capabilities: Record<string, unknown>
-    /** Protocol era of the scan's session (issue #152): `modern` = 2026-07-28, `legacy` = 2025. */
-    era?: 'legacy' | 'modern'
-    /** `server/discover` `supportedVersions` (modern era). */
-    supportedVersions?: string[]
-  }
-  truncated?: boolean
-  cancelled?: boolean
-  /** The target never answered — grade forced to F. */
-  error?: string
+  options: McpSecurityScanOptions
 }
 
 /** `mcp:security:progress` */

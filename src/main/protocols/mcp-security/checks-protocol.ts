@@ -5,16 +5,11 @@
 import { randomUUID } from 'node:crypto'
 import { SUPPORTED_PROTOCOL_VERSIONS } from '@modelcontextprotocol/sdk/types.js'
 import { compileSchema } from '../../mock-mcp/args-validator'
+import { ev, info, pass, problem, skipped, type CheckOutcome } from '../../lib/security-scan/checks'
 import {
-  ev,
-  info,
   noSessionReason,
-  pass,
-  problem,
   serverInfoFromResult,
-  skipped,
   type CheckDef,
-  type CheckOutcome,
   type ScanContext,
   type ToolLite,
 } from './context'

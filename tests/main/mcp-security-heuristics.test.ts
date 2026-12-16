@@ -10,7 +10,7 @@ import {
   gradeOf,
   scoreOf,
   summarize,
-} from '../../src/main/protocols/mcp-security/grading'
+} from '../../src/main/lib/security-scan/grading'
 import {
   findHiddenUnicode,
   findInstructionOverrides,
@@ -30,7 +30,7 @@ import {
 import type {
   McpSecuritySeverity,
   McpSecurityStatus,
-} from '../../src/main/protocols/mcp-security/types'
+} from '../../src/shared/security-scan/mcp-types'
 
 const f = (severity: McpSecuritySeverity, status: McpSecurityStatus) => ({ severity, status })
 

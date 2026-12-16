@@ -8,11 +8,10 @@ import {
   MinusCircle,
   XCircle,
 } from 'lucide-react'
-import type { McpSecurityFinding } from '../../../types/mcp'
-import { useTranslation } from '../../../lib/i18n'
-import { SEVERITY_CLASS, requestText, responseText, translated } from './security-ui'
+import type { SecurityFinding } from '../../../shared/security-scan/types'
+import { SEVERITY_CLASS, requestText, responseText, type ScanUi } from './scan-ui'
 
-function StatusIcon({ status }: { status: McpSecurityFinding['status'] }) {
+function StatusIcon({ status }: { status: SecurityFinding['status'] }) {
   switch (status) {
     case 'pass':
       return <CheckCircle2 size={14} className="shrink-0 text-[var(--green)]" />
@@ -41,11 +40,11 @@ function Block({ label, text }: { label: string; text: string }) {
   )
 }
 
-/** One check of the scan: status, severity, title, detail; evidence on demand. */
-export default function McpSecurityFindingRow({ finding }: { finding: McpSecurityFinding }) {
-  const { t } = useTranslation()
+/** One check of a scan: status, severity, title, detail; evidence on demand. */
+export default function ScanFindingRow({ finding, ui }: { finding: SecurityFinding; ui: ScanUi }) {
+  const { labels, testIdPrefix } = ui
   const [open, setOpen] = useState(false)
-  const title = translated(t, `mcp.security.check.${finding.id}`, finding.title)
+  const title = labels.check(finding.id, finding.title)
   const e = finding.evidence
   const refs = (finding.refs ?? []).filter((r) => /^https?:\/\//i.test(r))
   const expandable = !!(e || finding.recommendation || refs.length)
@@ -53,7 +52,7 @@ export default function McpSecurityFindingRow({ finding }: { finding: McpSecurit
 
   return (
     <li
-      data-testid={`mcp-security-finding-${finding.id}`}
+      data-testid={`${testIdPrefix}-finding-${finding.id}`}
       data-status={finding.status}
       data-severity={finding.severity}
       className="rounded-md border border-[var(--border)]"
@@ -71,11 +70,11 @@ export default function McpSecurityFindingRow({ finding }: { finding: McpSecurit
           <span
             className={`shrink-0 rounded border px-1.5 text-[10px] font-semibold uppercase ${SEVERITY_CLASS[finding.severity]}`}
           >
-            {t(`mcp.security.severity.${finding.severity}`)}
+            {labels.severity(finding.severity)}
           </span>
         )}
         <span className="shrink-0 text-[11px] text-[var(--muted)]">
-          {t(`mcp.security.status.${finding.status}`)}
+          {labels.status(finding.status)}
         </span>
         {expandable &&
           (open ? (
@@ -89,24 +88,24 @@ export default function McpSecurityFindingRow({ finding }: { finding: McpSecurit
       </p>
       {open && (
         <div
-          data-testid={`mcp-security-finding-${finding.id}-details`}
+          data-testid={`${testIdPrefix}-finding-${finding.id}-details`}
           className="flex flex-col gap-2 border-t border-[var(--border)] p-2.5"
         >
           {finding.recommendation && (
             <p className="m-0 text-[12px] text-[var(--text)]">
-              <span className="font-semibold">{t('mcp.security.recommendation')}: </span>
+              <span className="font-semibold">{labels.recommendation}: </span>
               {finding.recommendation}
             </p>
           )}
           {e?.matches && e.matches.length > 0 && (
-            <Block label={t('mcp.security.matches')} text={e.matches.join('\n')} />
+            <Block label={labels.matches} text={e.matches.join('\n')} />
           )}
-          {e && <Block label={t('mcp.security.request')} text={requestText(e)} />}
-          {e && <Block label={t('mcp.security.response')} text={responseText(e)} />}
+          {e && <Block label={labels.request} text={requestText(e)} />}
+          {e && <Block label={labels.response} text={responseText(e)} />}
           {refs.length > 0 && (
             <div className="flex flex-col gap-0.5 text-[11px]">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                {t('mcp.security.refs')}
+                {labels.refs}
               </span>
               {refs.map((r) => (
                 <a

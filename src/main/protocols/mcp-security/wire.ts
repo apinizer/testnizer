@@ -25,14 +25,14 @@ import { isCredentialHeaderName } from '../../lib/credential-headers'
 // every credential header, not only the Authorization / Cookie native fetch strips.
 import { fetchFollowingRedirects } from '../mcp.engine'
 import {
-  REDACTED,
   anySignal,
   createMcpOAuthFetch,
   errorMessage,
   redactBodyText,
   redactHeaders,
 } from '../mcp-oauth.engine'
-import type { McpSecurityEvidence } from './types'
+import { SECRET_QUERY, bodyPreview, redactUrl } from '../../lib/security-scan/evidence'
+import type { SecurityEvidence } from '../../../shared/security-scan/types'
 
 export const CLIENT_INFO = { name: 'Testnizer Security Scan', version: '1.0.0' }
 /** The stateless protocol revision (`server/discover`, per-request `_meta` envelope). */
@@ -42,16 +42,13 @@ export const META_PROTOCOL_VERSION = 'io.modelcontextprotocol/protocolVersion'
 export const META_CLIENT_INFO = 'io.modelcontextprotocol/clientInfo'
 export const META_CLIENT_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities'
 export const META_SERVER_INFO = 'io.modelcontextprotocol/serverInfo'
-const PREVIEW_CHARS = 4096
 const CLEANUP_TIMEOUT_MS = 5_000
 /** Raw SSE text kept for a preview while looking for a response id. */
 const SSE_KEEP_CHARS = 64 * 1024
 /** Most of a non-event-stream answer to the legacy SSE GET that is read. */
 const NON_SSE_BODY_BYTES = 64 * 1024
-/** Query parameters whose values are credentials in an evidence URL. */
-const SECRET_QUERY = /token|secret|key|password|passwd|signature|^sig$|^code$/i
 
-export type Exchange = McpSecurityEvidence
+export type Exchange = SecurityEvidence
 
 export interface HttpResult {
   /** Undefined when no HTTP response arrived (network error / timeout). */
@@ -66,37 +63,12 @@ export interface HttpResult {
   error?: string
 }
 
-function previewOf(text: string): string {
-  return text.length > PREVIEW_CHARS
-    ? `${text.slice(0, PREVIEW_CHARS)}… (${text.length} chars, truncated)`
-    : text
-}
-
-/** Evidence URL: secret-looking query values redacted. */
-export function redactUrl(raw: string): string {
-  try {
-    const url = new URL(raw)
-    for (const key of [...url.searchParams.keys()]) {
-      if (SECRET_QUERY.test(key)) url.searchParams.set(key, REDACTED)
-    }
-    return url.href
-  } catch {
-    return raw
-  }
-}
-
 /**
  * Credential header names (Authorization, Cookie, X-API-Key,
  * Ocp-Apim-Subscription-Key, …) — the shared rule of `lib/credential-headers`.
  */
 export function isCredentialHeader(name: string): boolean {
   return isCredentialHeaderName(name)
-}
-
-export function withoutCredentials(headers: Record<string, string>): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(headers)) if (!isCredentialHeader(k)) out[k] = v
-  return out
 }
 
 // ─── SSE parsing ────────────────────────────────────────────
@@ -332,7 +304,7 @@ export class ScanHttp {
           contentType.includes('text/event-stream') && json !== undefined
             ? `(event stream) ${JSON.stringify(json)}`
             : text
-        const preview = previewOf(redactBodyText(shown, 'application/json'))
+        const preview = bodyPreview(redactBodyText(shown, 'application/json'))
         if (preview) exchange.response.bodyPreview = preview
       }
       return { status: res.status, headers: res.headers, text, json, exchange }
@@ -366,7 +338,7 @@ export class ScanHttp {
               .clone()
               .text()
               .catch(() => '')
-            const preview = previewOf(redactBodyText(text, contentType))
+            const preview = bodyPreview(redactBodyText(text, contentType))
             if (preview) exchange.response.bodyPreview = preview
           }
           return res
@@ -639,7 +611,7 @@ export class LegacySseSession implements RpcSession {
       result.text = await this.readBounded(res)
       result.json = tryJson(result.text)
       if (opened.exchange.response) {
-        opened.exchange.response.bodyPreview = previewOf(redactBodyText(result.text, contentType))
+        opened.exchange.response.bodyPreview = bodyPreview(redactBodyText(result.text, contentType))
       }
       return result
     }
@@ -816,7 +788,7 @@ export class LegacySseSession implements RpcSession {
     const message = await reply
     this.waiters.delete(id)
     if (message !== undefined && post.exchange.response) {
-      post.exchange.response.bodyPreview = previewOf(
+      post.exchange.response.bodyPreview = bodyPreview(
         redactBodyText(`(via event stream) ${JSON.stringify(message)}`, 'application/json'),
       )
     }

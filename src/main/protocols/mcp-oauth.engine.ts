@@ -78,7 +78,7 @@ import {
   type OAuthProtectedResourceMetadata,
   type OAuthTokens,
 } from '@modelcontextprotocol/client'
-import { isCredentialHeaderName } from '../lib/credential-headers'
+import { REDACTED, isCredentialHeaderName } from '../lib/credential-headers'
 
 // ─── Public shapes ──────────────────────────────────────────
 
@@ -230,7 +230,7 @@ const STEP_DEFS: ReadonlyArray<{ id: McpOAuthStepId; title: string }> = [
 const DEFAULT_CALLBACK_TIMEOUT_MS = 180_000
 const DEFAULT_HTTP_TIMEOUT_MS = 15_000
 const BODY_PREVIEW_CHARS = 8 * 1024
-export const REDACTED = '••••'
+export { REDACTED }
 const CALLBACK_PATH = '/callback'
 
 /** Body keys whose values are credentials (token / DCR / form bodies). */

@@ -3,8 +3,8 @@
  * MCP diagnostic that shows or logs headers: the OAuth debugger's step
  * records (`mcp-oauth.engine.ts` `redactHeaders`), the Security Scan's
  * evidence, value scrub, anonymous-probe header set and HTML report
- * (`mcp-security/wire.ts`, `mcp-security/redact.ts`), and the MCP console log
- * (`mcp.handler.ts`).
+ * (`mcp-security/wire.ts`, `lib/security-scan/evidence.ts` and `redact.ts`),
+ * and the MCP console log (`mcp.handler.ts`).
  *
  * Gateway credentials rarely use the standard names (`Ocp-Apim-Subscription-Key`,
  * `X-Gateway-Key`, `X-Access-Key`, `X-Client-Secret`, … — issue #137), so the
@@ -23,6 +23,15 @@ export const CREDENTIAL_HEADER_NAME =
 export function isCredentialHeaderName(name: string): boolean {
   return name.toLowerCase() !== 'www-authenticate' && CREDENTIAL_HEADER_NAME.test(name)
 }
+
+/**
+ * The value a credential is replaced with in diagnostic evidence: the OAuth
+ * debugger's step records (`mcp-oauth.engine.ts`) and every security scan's
+ * evidence, value scrub and report (`src/main/lib/security-scan/`). Lives
+ * here so the protocol-neutral scan modules do not import the MCP OAuth
+ * engine (and the MCP SDK behind it) for a constant.
+ */
+export const REDACTED = '••••'
 
 /**
  * The value a credential is replaced with in History rows and saved examples

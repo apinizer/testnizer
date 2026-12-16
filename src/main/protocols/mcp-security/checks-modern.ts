@@ -14,18 +14,8 @@
  *                                        (opt-in: `options.toolInvocationProbe`)
  */
 
-import {
-  ev,
-  info,
-  noSessionReason,
-  pass,
-  problem,
-  skipped,
-  type CheckDef,
-  type CheckOutcome,
-  type ScanContext,
-  type ToolLite,
-} from './context'
+import { ev, info, pass, problem, skipped, type CheckOutcome } from '../../lib/security-scan/checks'
+import { noSessionReason, type CheckDef, type ScanContext, type ToolLite } from './context'
 import { REFS } from './refs'
 import { CLIENT_INFO, MODERN_PROTOCOL_VERSION, type RpcOutcome } from './wire'
 

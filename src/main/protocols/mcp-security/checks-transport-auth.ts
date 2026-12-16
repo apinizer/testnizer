@@ -21,15 +21,12 @@ import {
   ev,
   info,
   isLoopbackHost,
-  memo,
   pass,
   problem,
-  serverInfoFromResult,
   skipped,
-  type CheckDef,
   type CheckOutcome,
-  type ScanContext,
-} from './context'
+} from '../../lib/security-scan/checks'
+import { memo, serverInfoFromResult, type CheckDef, type ScanContext } from './context'
 import { REFS } from './refs'
 import { CLIENT_INFO, type Exchange, type HttpResult } from './wire'
 
