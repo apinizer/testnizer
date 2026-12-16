@@ -38,6 +38,7 @@ import { useUIStore } from '../stores/ui.store'
 import { openOrReuseRunnerTab } from './open-runner-tab'
 import { runActiveRequest } from './run-active-request'
 import { saveActiveTab } from './save-active-tab'
+import { requestCloseTab } from './close-tab'
 import { useEnvironmentStore } from '../stores/environment.store'
 import {
   formatShortcut,
@@ -119,9 +120,11 @@ export function useCommandActions(): CommandAction[] {
       group: 'navigation',
       icon: X,
       keywords: ['close', 'tab'],
+      // Same path as the tab's ×, Mod+W and File → Close Tab (issue #363): a
+      // dirty tab asks Save / Discard / Cancel instead of losing its edits.
       run: () => {
         const id = useTabsStore.getState().activeTabId
-        if (id) useTabsStore.getState().closeTab(id)
+        if (id) requestCloseTab(id)
       },
     })
     actions.push({

@@ -10,7 +10,7 @@ import { useSoapStore } from '../../stores/soap.store'
 import { useUIStore } from '../../stores/ui.store'
 import { mcpHistoryRestore } from '../protocols/mcp/history-restore'
 import { openMcpHistoryRestore } from '../protocols/mcp/history-open'
-import { openHistoryEntryInTab } from '../../lib/history-open'
+import { focusOpenHistoryTab, openHistoryEntryInTab } from '../../lib/history-open'
 import {
   historyTabName,
   historyTabUrl,
@@ -36,6 +36,10 @@ export function openHistoryEntry(entry: HistoryEntry): void {
   // global and would show on any page; this just lands the user with the
   // matching tree.)
   useUIStore.getState().setActiveSidebarPage('apis')
+
+  // Its tab is open: show it as the user left it — edits, newer response and
+  // all. Never reloaded from the row (issue #364).
+  if (focusOpenHistoryTab(tabId)) return
 
   // MCP rows carry the server + the call in their own shape (issue #166).
   const mcpRow = protocol === 'mcp' ? mcpHistoryRestore(entry) : null

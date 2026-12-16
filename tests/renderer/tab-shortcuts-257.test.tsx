@@ -13,10 +13,13 @@
  *  - Mod+Alt+W (force close, Workbench) matched `e.key === 'w'`; on macOS
  *    Option turns the key into "∑", so it never fired there. The physical key
  *    (`e.code === 'KeyW'`) decides on macOS now.
+ *
+ * Plain Mod+W on a dirty tab asks with the same unsaved-changes dialog as the
+ * tab's × (issue #363 — it used to be a native two-button confirm).
  */
 import * as React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, renderHook } from '@testing-library/react'
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react'
 
 const platform = { mac: false }
 vi.mock('../../src/renderer/lib/platform', () => ({
@@ -40,6 +43,7 @@ const { getShortcutEntries, useCommandActions } =
   await import('../../src/renderer/lib/command-registry')
 const Workbench = (await import('../../src/renderer/components/layout/Workbench')).default
 const { useTabsStore } = await import('../../src/renderer/stores/tabs.store')
+const { useTabCloseStore } = await import('../../src/renderer/lib/close-tab')
 import type { Tab } from '../../src/renderer/types'
 
 const tab = (id: string, over: Partial<Tab> = {}): Tab =>
@@ -62,6 +66,9 @@ afterEach(() => {
   cleanup()
   platform.mac = false
   vi.restoreAllMocks()
+  // A test that leaves the unsaved-changes question open must not carry it
+  // into the next one: an open dialog owns the keyboard (issue #362).
+  useTabCloseStore.setState({ pendingTabId: null, saving: false })
 })
 
 for (const mac of [false, true]) {
@@ -127,12 +134,13 @@ for (const mac of [false, true]) {
       expect(useTabsStore.getState().tabs.map((t) => t.id)).toEqual(['b'])
     })
 
-    it('plain Mod+W on a dirty tab still asks first', () => {
+    it('plain Mod+W on a dirty tab still asks first (the × dialog, issue #363)', () => {
       useTabsStore.setState({ tabs: [tab('a', { isDirty: true }), tab('b')], activeTabId: 'a' })
-      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
       render(<Workbench />)
       press({ key: 'w', code: 'KeyW', ...mod() })
-      expect(confirm).toHaveBeenCalledTimes(1)
+      expect(confirm).not.toHaveBeenCalled()
+      expect(screen.getByTestId('unsaved-changes-dialog')).toBeTruthy()
       expect(useTabsStore.getState().tabs.map((t) => t.id)).toEqual(['a', 'b'])
     })
   })

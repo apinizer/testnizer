@@ -37,6 +37,9 @@ const anyApi: unknown = new Proxy(
 ;(window as unknown as { api: unknown }).api = anyApi
 
 const { EndpointTabBar } = await import('../../src/renderer/components/layout/Workbench')
+// The unsaved-changes question is mounted once by the Workbench, outside the
+// strip (issue #363: every close surface opens the same one).
+const TabCloseDialog = (await import('../../src/renderer/components/modals/TabCloseDialog')).default
 
 const LONG_NAME =
   'Get every customer account with their full transaction history for the last fiscal year $& grouped by branch'
@@ -149,7 +152,12 @@ describe('finding 3 — the close button is a real, named, keyboard-reachable bu
   })
 
   it('still asks before closing a dirty tab', async () => {
-    render(<EndpointTabBar />)
+    render(
+      <>
+        <EndpointTabBar />
+        <TabCloseDialog />
+      </>,
+    )
     fireEvent.click(within(tabEl('Orders')).getByTestId('tab-close'))
     expect(await screen.findByTestId('unsaved-save-btn')).toBeTruthy()
     expect(useTabsStore.getState().tabs.some((t) => t.id === 'c')).toBe(true)
