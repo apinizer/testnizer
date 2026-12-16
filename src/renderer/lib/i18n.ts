@@ -625,6 +625,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'tree.projectRenameFailed': 'Project could not be renamed',
     'tree.delete': 'Delete',
     'tree.folderSettings': 'Settings',
+    'tree.projectSettings': 'Project settings',
     'folderSettings.title': 'Folder Settings',
     'folderSettings.authorization': 'Authorization',
     'folderSettings.scripts': 'Scripts',
@@ -638,6 +639,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'folderSettings.cascadeHint':
       'These run in cascade: project → folder → request (pre-request before each request, test after).',
     'folderSettings.saved': 'Folder settings saved',
+    'folderSettings.notFound': 'This folder no longer exists. Nothing was saved.',
     'folderSettings.queryParam': 'Query Param',
     'tree.createTestSuite': 'Create Test Suite from this folder',
     'tree.createTestSuiteFromProject': 'Create Test Suite from this project',
@@ -5924,6 +5926,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'tree.projectRenameFailed': 'Proje yeniden adlandırılamadı',
     'tree.delete': 'Sil',
     'tree.folderSettings': 'Ayarlar',
+    'tree.projectSettings': 'Proje ayarları',
     'folderSettings.title': 'Klasör Ayarları',
     'folderSettings.authorization': 'Yetkilendirme',
     'folderSettings.scripts': "Script'ler",
@@ -5937,6 +5940,7 @@ const translations: Record<Locale, Record<string, string>> = {
     'folderSettings.cascadeHint':
       'Bunlar zincirleme çalışır: proje → klasör → istek (her istekten önce ön istek, sonra test).',
     'folderSettings.saved': 'Klasör ayarları kaydedildi',
+    'folderSettings.notFound': 'Bu klasör artık yok. Hiçbir şey kaydedilmedi.',
     'folderSettings.queryParam': 'Sorgu Parametresi',
     'tree.createTestSuite': 'Bu klasörden Test Paketi oluştur',
     'tree.createTestSuiteFromProject': 'Bu projeden Test Paketi oluştur',

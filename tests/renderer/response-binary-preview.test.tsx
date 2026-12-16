@@ -16,8 +16,7 @@
  */
 import * as React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react'
-
+import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 ;(globalThis as unknown as { React: typeof React }).React = React
 
 // Stub Monaco (jsdom can't load the editor) but echo its `value` so the Raw
@@ -85,7 +84,10 @@ describe('ResponseBody binary preview — object URL lifecycle (issue #25)', () 
     expect(live.has(src), `img src ${src} was revoked`).toBe(true)
   })
 
-  it('the Download link points at the same live blob URL', async () => {
+  // Issue #367: Download is a button that saves through the shared helper
+  // (`lib/response-download.ts`), the same path as "Send and Download". The
+  // #25 point still holds: the URL the browser downloads from is live.
+  it('Download saves response.pdf from a live blob URL', async () => {
     useResponseStore.getState().setResponse({
       requestId: 'r2',
       protocol: 'http',
@@ -103,11 +105,24 @@ describe('ResponseBody binary preview — object URL lifecycle (issue #25)', () 
       </React.StrictMode>,
     )
 
-    const link = (await screen.findByTestId('res-binary-download')) as HTMLAnchorElement
-    await waitFor(() => expect(link.getAttribute('href')).toMatch(/^blob:mock\//))
-    const href = link.getAttribute('href') ?? ''
-    expect(live.has(href), `download href ${href} was revoked`).toBe(true)
-    expect(link.getAttribute('download')).toBe('response.pdf')
+    const saved: Array<{ href: string; download: string; live: boolean }> = []
+    const onClick = (e: MouseEvent): void => {
+      const a = (e.target as Element | null)?.closest?.('a[download]')
+      if (!a) return
+      e.preventDefault()
+      const href = a.getAttribute('href') ?? ''
+      saved.push({ href, download: a.getAttribute('download') ?? '', live: live.has(href) })
+    }
+    document.addEventListener('click', onClick, true)
+    try {
+      fireEvent.click(await screen.findByTestId('res-binary-download'))
+    } finally {
+      document.removeEventListener('click', onClick, true)
+    }
+    expect(saved).toHaveLength(1)
+    expect(saved[0].href).toMatch(/^blob:mock\//)
+    expect(saved[0].live, `download href ${saved[0].href} was revoked`).toBe(true)
+    expect(saved[0].download).toBe('response.pdf')
   })
 
   it('toggles between the rendered image and the raw base64 (issue #25 follow-up)', async () => {

@@ -170,7 +170,11 @@ export default function ProjectDetailModal() {
 
   useEffect(() => {
     if (show && activeProject) {
-      setTab('overview')
+      // A pane asked for by the opener (the APIs tree root → Authorization,
+      // issue #368) is used once; the next plain open starts on Overview.
+      const focus = useUIStore.getState().projectSettingsFocus
+      if (focus) useUIStore.setState({ projectSettingsFocus: null })
+      setTab(focus ?? 'overview')
       setEditName(activeProject.display_name || activeProject.name)
       setEditDesc(activeProject.description || '')
       setEditSaveMode(activeProject.save_mode || 'local')
@@ -683,6 +687,7 @@ function SidebarItem({
     <button
       type="button"
       data-testid={testId}
+      aria-current={active ? 'true' : undefined}
       onClick={onClick}
       className="flex w-full cursor-pointer items-center gap-2 px-4 py-[7px] text-left"
       style={{

@@ -1319,7 +1319,7 @@ function SuiteContentsTree({
     async (s: { auth: string | null; pre_script: string | null; post_script: string | null }) => {
       if (!settingsFolderId) return { success: false, error: 'No folder selected' }
       const r = (await window.api?.testSuiteFolder?.updateSettings(settingsFolderId, s)) as
-        | { success: boolean; error?: string }
+        | { success: boolean; error?: string; notFound?: boolean }
         | undefined
       return r ?? { success: false, error: 'Save failed' }
     },

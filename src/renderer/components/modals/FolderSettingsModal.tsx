@@ -30,6 +30,9 @@ const INPUT =
   'w-full rounded-[7px] border border-[var(--border)] bg-[var(--white)] px-3 py-2 text-sm outline-none'
 const LABEL = 'mb-1.5 block text-[12px] font-medium'
 
+/** `notFound`: the folder row is gone (issue #269 marker, issue #368). */
+type FolderSaveResult = { success: boolean; error?: string; notFound?: boolean }
+
 type FolderSettingsRow = {
   auth?: string | null
   pre_script?: string | null
@@ -57,7 +60,7 @@ export default function FolderSettingsModal({
     auth: string | null
     pre_script: string | null
     post_script: string | null
-  }) => Promise<{ success: boolean; error?: string }>
+  }) => Promise<FolderSaveResult>
 }) {
   const { t } = useTranslation()
   const activeProjectId = useWorkspaceStore((s) => s.activeProjectId)
@@ -129,13 +132,14 @@ export default function FolderSettingsModal({
       }
       const res = saveSettings
         ? await saveSettings(settings)
-        : ((await window.api?.folder?.update(folderId, settings)) as
-            | { success: boolean; error?: string }
-            | undefined)
+        : ((await window.api?.folder?.update(folderId, settings)) as FolderSaveResult | undefined)
       if (res?.success) {
         toast.success(t('folderSettings.saved'))
         onSaved?.()
         onClose()
+      } else if (res?.notFound) {
+        // Nothing was written: say so in the UI language, never "saved".
+        toast.error(t('folderSettings.notFound'))
       } else {
         toast.error(res?.error || t('toast.saveFailed'))
       }
