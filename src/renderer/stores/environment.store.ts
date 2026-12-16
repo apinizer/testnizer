@@ -86,9 +86,18 @@ interface EnvironmentStore {
   getActiveVariables: () => Record<string, string>
 }
 
-function v(ev: { value?: string; initialValue?: string }): string {
+/**
+ * Current Value, falling back to Initial Value when the current one is empty
+ * (Postman's dual-value model, issue #4). The one renderer copy: the URL
+ * Preview, every protocol store's Send and the HTTP / MCP Send script scopes
+ * (`lib/script-scopes.ts`) read it. Main's twin is `effectiveValue` in
+ * `src/main/lib/env-vars.ts` (Run, Mock) — change both together.
+ */
+export function effectiveVariableValue(ev: { value?: string; initialValue?: string }): string {
   return ev.value && ev.value.length > 0 ? ev.value : ev.initialValue || ''
 }
+
+const v = effectiveVariableValue
 
 function newId(): string {
   return Math.random().toString(36).slice(2, 10)
