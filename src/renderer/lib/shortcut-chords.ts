@@ -49,3 +49,17 @@ export function isModEnterChord(e: {
   // Shift excluded like the global matcher: Mod+Shift+Enter stays the field's.
   return e.key === 'Enter' && !e.shiftKey && (isMac() ? e.metaKey : e.ctrlKey)
 }
+
+/**
+ * Mod+K — the command palette. The global listener opens it; the palette
+ * itself closes on the same chord (it is a dialog, and a dialog owns its keys
+ * while it is open — issue #362). Takes the React or the DOM event.
+ */
+export function isCommandPaletteChord(e: {
+  key: string
+  metaKey: boolean
+  ctrlKey: boolean
+  shiftKey: boolean
+}): boolean {
+  return e.key.toLowerCase() === 'k' && !e.shiftKey && (isMac() ? e.metaKey : e.ctrlKey)
+}

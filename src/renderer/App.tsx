@@ -8,6 +8,7 @@ import { useWorkspaceStore } from './stores/workspace.store'
 import { initUpdaterListeners } from './stores/updater.store'
 import { initConsoleListeners } from './stores/console.store'
 import { useAutoUpdater } from './lib/use-auto-updater'
+import { TOAST_LAYER_CLASS } from './lib/toast-layer'
 
 function App(): React.JSX.Element {
   const hydrateFromSettings = useUIStore((s) => s.hydrateFromSettings)
@@ -42,8 +43,10 @@ function App(): React.JSX.Element {
           Sonner's own container rule already sits at z-index 999999999,
           above every modal (~9999). Never set zIndex via toastOptions.style:
           it overrides sonner's per-toast `--z-index` stacking, so an older
-          toast fading out would paint over a newer one. */}
-      <Toaster richColors position="bottom-right" closeButton />
+          toast fading out would paint over a newer one.
+          TOAST_LAYER_CLASS: an open dialog turns pointer events off on
+          <body>; the toasts must stay clickable above it (issue #366). */}
+      <Toaster richColors position="bottom-right" closeButton className={TOAST_LAYER_CLASS} />
     </EulaConsentGate>
   )
 }

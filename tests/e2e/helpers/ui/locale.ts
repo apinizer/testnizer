@@ -22,9 +22,10 @@ export async function persistedLocale(page: Page): Promise<unknown> {
  * (env.ts) match English. Call this from a `finally` in any spec that changes
  * the language.
  *
- * Fast and deterministic on purpose (issue #248 follow-up): no fixed waits, the
- * palette is opened only when it is not already open, and the switch is skipped
- * entirely when the persisted locale is already English (never set = English).
+ * Fast and deterministic on purpose (issue #248 follow-up): no fixed waits,
+ * open dialogs are closed before the palette is opened (Mod+K does nothing
+ * behind a dialog, issue #362), and the switch is skipped entirely when the
+ * persisted locale is already English (never set = English).
  * Goes through the command palette (store `setLocale('en')`) rather than the
  * settings modal, so it works whatever state the settings form was left in.
  */
@@ -32,8 +33,10 @@ export async function restoreEnglishLocale(page: Page): Promise<void> {
   const palette = page.getByTestId('command-palette')
   const current = await persistedLocale(page)
   if (current !== undefined && current !== null && current !== 'en') {
-    // optional: opens the palette only when it is not open yet; the option click below needs it
-    if (!(await palette.isVisible())) await openCommandPalette(page)
+    // A dialog left open (Settings, a language switch half done) blocks Mod+K
+    // since issue #362: shortcuts do nothing behind a dialog. Close it first.
+    await closeOverlays(page)
+    await openCommandPalette(page)
     await fillCommandPalette(page, 'English')
     // Both locales' labels contain "English" ("Change language: English" / "Dil: English").
     await palette
@@ -43,15 +46,21 @@ export async function restoreEnglishLocale(page: Page): Promise<void> {
     await expect.poll(() => persistedLocale(page), { timeout: 5_000 }).toBe('en')
   }
 
-  // Close whatever is still open (palette, settings modal, dropdown) — one
-  // Escape per visible layer, bounded, instead of a blind sleep loop.
+  await closeOverlays(page)
+
+  // Leave the next spec on the APIs page, where most of them start.
+  await navigateSidebar(page, 'apis')
+  await expect(page.getByTestId('new-dropdown-btn')).toBeVisible({ timeout: 5_000 })
+}
+
+/**
+ * Close whatever is still open (palette, settings modal, dropdown) — one
+ * Escape per visible layer, bounded, instead of a blind sleep loop.
+ */
+async function closeOverlays(page: Page): Promise<void> {
   const overlays = page.locator('[role="dialog"]:visible, [data-testid="command-palette"]:visible')
   for (let i = 0; i < 4 && (await overlays.count()) > 0; i++) {
     await page.keyboard.press('Escape')
   }
   await expect(overlays).toHaveCount(0, { timeout: 3_000 })
-
-  // Leave the next spec on the APIs page, where most of them start.
-  await navigateSidebar(page, 'apis')
-  await expect(page.getByTestId('new-dropdown-btn')).toBeVisible({ timeout: 5_000 })
 }

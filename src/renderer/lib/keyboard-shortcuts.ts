@@ -10,8 +10,9 @@ import { makeTabId } from './utils'
 import { defaultRequestTabName } from './endpoint-name'
 import { saveActiveTab } from './save-active-tab'
 import { runActiveRequest } from './run-active-request'
-import { adjacentTabChord, isToggleConsoleChord } from './shortcut-chords'
+import { adjacentTabChord, isCommandPaletteChord, isToggleConsoleChord } from './shortcut-chords'
 import { activateAdjacentTab } from './tab-cycle'
+import { keyBlockedByModal } from './modal-open'
 
 interface ShortcutHandler {
   key: string
@@ -38,22 +39,21 @@ function isTypingInEditableElement(target: EventTarget | null): boolean {
 export function useKeyboardShortcuts(): void {
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
-      // Cmd/Ctrl+K — command palette. Toggles open/close so power users can dismiss with the same chord.
-      if (isModKey(e) && e.key.toLowerCase() === 'k' && !e.shiftKey) {
+      // A modal dialog is open: every chord below acts on the workspace behind
+      // it, so none of them runs (issue #362). No preventDefault — the
+      // dialog's own keys (Escape, Enter, copy / paste in its fields) go on.
+      if (keyBlockedByModal(e)) return
+
+      // Cmd/Ctrl+K — command palette. The palette closes itself on the same
+      // chord (`CommandPalette.tsx`): while it is open it is the modal above.
+      if (isCommandPaletteChord(e)) {
         e.preventDefault()
-        const ui = useUIStore.getState()
-        ui.setShowCommandPalette(!ui.showCommandPalette)
+        useUIStore.getState().setShowCommandPalette(true)
         return
       }
 
-      // "?" (Shift+/) — shortcut cheatsheet. Disabled when typing in an editable
-      // field or when the palette/another modal already owns focus.
-      if (
-        e.key === '?' &&
-        !isModKey(e) &&
-        !isTypingInEditableElement(e.target) &&
-        !useUIStore.getState().showCommandPalette
-      ) {
+      // "?" (Shift+/) — shortcut cheatsheet. Disabled when typing in an editable field.
+      if (e.key === '?' && !isModKey(e) && !isTypingInEditableElement(e.target)) {
         e.preventDefault()
         useUIStore.getState().setShowShortcutCheatsheet(true)
         return

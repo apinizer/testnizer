@@ -231,7 +231,11 @@ export default function AddEndpointsView() {
   if (!suiteId) return null
 
   return (
-    <div className="flex h-full flex-col overflow-hidden" style={{ background: 'var(--white)' }}>
+    <div
+      data-testid="add-endpoints-view"
+      className="flex h-full flex-col overflow-hidden"
+      style={{ background: 'var(--white)' }}
+    >
       {/* Header */}
       <div
         className="flex shrink-0 items-center justify-between border-b px-5 py-3"
@@ -424,6 +428,7 @@ export default function AddEndpointsView() {
         <div className="flex items-center gap-2">
           <button
             type="button"
+            data-testid="add-endpoints-cancel"
             onClick={close}
             className="cursor-pointer rounded-lg border px-4 py-1.5"
             style={{

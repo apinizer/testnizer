@@ -4,6 +4,7 @@ import { useUIStore } from '../../stores/ui.store'
 import ConsoleTab from '../response/ConsoleTab'
 import { lockDragStyles } from '../../lib/drag-lock'
 import { useTranslation } from '../../lib/i18n'
+import { keyBlockedByModal } from '../../lib/modal-open'
 
 /**
  * Postman-style bottom Console panel.
@@ -35,9 +36,10 @@ export default function ConsolePanel() {
   const startH = useRef(0)
 
   useEffect(() => {
-    // ESC to close
+    // ESC to close — unless the Escape belongs to a dialog above the Console:
+    // that one closes the dialog only (issue #362).
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape' && show) setShow(false)
+      if (e.key === 'Escape' && show && !keyBlockedByModal(e)) setShow(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

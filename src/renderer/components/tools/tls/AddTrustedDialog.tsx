@@ -85,6 +85,9 @@ export default function AddTrustedDialog({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('tools.tlsInspect.addTrusted')}
         className="flex w-full max-w-md flex-col gap-3 rounded-lg p-4 shadow-xl"
         style={{ background: 'var(--white)', border: '1px solid var(--border)' }}
         onClick={(e) => e.stopPropagation()}
