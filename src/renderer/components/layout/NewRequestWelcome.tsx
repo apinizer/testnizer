@@ -24,7 +24,7 @@ import RequestBadge from '../shared/RequestBadge'
 import { mcpHistoryRestore } from '../protocols/mcp/history-restore'
 import { historyRowLabel } from '../shared/history-row-label'
 import { openMcpHistoryRestore } from '../protocols/mcp/history-open'
-import { openHistoryEntryInTab } from '../../lib/history-open'
+import { focusOpenHistoryTab, openHistoryEntryInTab } from '../../lib/history-open'
 import { historyTabName, historyTabUrl } from '../../lib/history-restore'
 import type { HistoryEntry } from '../../types'
 
@@ -83,6 +83,9 @@ export default function NewRequestWelcome() {
 
   function openRecent(entry: HistoryEntry) {
     const tabId = `recent-${entry.id}`
+    // Same rule as the History sidebar (issue #364): an open tab is focused,
+    // never reloaded from the row.
+    if (focusOpenHistoryTab(tabId)) return
     const protocol = (entry.protocol || 'http') as HistoryEntry['protocol']
     if (protocol === 'mcp') {
       // The same restore the History sidebar does: server + the call selected.

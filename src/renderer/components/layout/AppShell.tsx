@@ -36,7 +36,7 @@ import { saveActiveTab } from '../../lib/save-active-tab'
 import { makeTabId } from '../../lib/utils'
 import { defaultRequestTabName } from '../../lib/endpoint-name'
 import { toast } from '../../lib/toast'
-import { closeTabSafely } from '../../lib/cleanup-tab-state'
+import { requestCloseTab } from '../../lib/close-tab'
 import { useTranslation, t as translate } from '../../lib/i18n'
 import { projectDisplayName } from '../../lib/project-export'
 
@@ -135,13 +135,11 @@ export default function AppShell() {
           break
         }
         case 'menu:closeTab': {
-          // Route through `closeTabSafely` so File → Close Tab matches the
-          // Ctrl+W path: prompt before discarding unsaved edits, tear down
-          // protocol-store slices (and their live WS/SSE/gRPC subscriptions)
-          // via `cleanupTabState`. The naive `tabs.closeTab(id)` we had here
-          // was leaking those slices on every menu-driven close.
+          // The one "close this tab" path (issue #363): the same unsaved-
+          // changes dialog as the tab's × and Mod+W, and the per-tab teardown
+          // (protocol slices, live WS/SSE/gRPC subscriptions) on close.
           const activeId = useTabsStore.getState().activeTabId
-          if (activeId) closeTabSafely(activeId)
+          if (activeId) requestCloseTab(activeId)
           break
         }
         case 'menu:openExport': {

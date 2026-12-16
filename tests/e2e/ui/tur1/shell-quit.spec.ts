@@ -10,7 +10,13 @@
  * level. In E2E we assert the renderer-side indicator and that close() finishes
  * without an error.
  */
-import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import {
+  test,
+  expect,
+  _electron as electron,
+  type ElectronApplication,
+  type Page,
+} from '@playwright/test'
 import path from 'node:path'
 import os from 'node:os'
 import fs from 'node:fs'
@@ -19,7 +25,9 @@ import { bootstrapWorkbench, openHttpRequestTab } from '../../helpers/ui/bootstr
 
 const mainPath = path.resolve(__dirname, '../../../../out/main/index.js')
 
-async function launchBootstrapped(userDataDir: string): Promise<{ app: ElectronApplication; window: Page }> {
+async function launchBootstrapped(
+  userDataDir: string,
+): Promise<{ app: ElectronApplication; window: Page }> {
   const app = await electron.launch(electronLaunchOptions(mainPath, userDataDir))
   const window = await firstAppWindow(app)
   await window.waitForLoadState('domcontentloaded')
@@ -106,30 +114,41 @@ test.describe('Tur1 — Graceful quit [MST-222]', () => {
       await expect(tabs).toHaveCount(before - 1, { timeout: 8_000 })
       await expect(window.getByTestId('unsaved-discard-btn')).toHaveCount(0)
 
-      // Dirty tab: Cmd/Ctrl+W asks first. The Workbench Ctrl+W path (and
-      // closeTabSafely) deliberately uses a native window.confirm, not the
-      // Unsaved-changes modal (cleanup-tab-state.ts). Cancel keeps the tab,
-      // OK closes it.
+      // Dirty tab: Cmd/Ctrl+W asks first, with the same Unsaved-changes
+      // dialog as the tab's × (issue #363 — it used to be a native
+      // window.confirm). Cancel keeps the tab, Discard closes it; no native
+      // dialog is ever raised.
       await openHttpRequestTab(window)
       await window.getByTestId('url-input').fill('http://example.com/dirty')
-      await expect(tabs.filter({ has: window.getByTestId('tab-dirty') })).toHaveCount(1, { timeout: 8_000 })
+      await expect(tabs.filter({ has: window.getByTestId('tab-dirty') })).toHaveCount(1, {
+        timeout: 8_000,
+      })
       const withDirty = await tabs.count()
 
-      const dialogTexts: string[] = []
-      window.once('dialog', async (d) => {
-        dialogTexts.push(`${d.type()}: ${d.message()}`)
+      const nativeDialogs: string[] = []
+      const onDialog = async (d: {
+        type(): string
+        message(): string
+        dismiss(): Promise<void>
+      }) => {
+        nativeDialogs.push(`${d.type()}: ${d.message()}`)
         await d.dismiss()
-      })
-      await window.keyboard.press(`${mod}+KeyW`)
-      await expect.poll(() => dialogTexts.length, { timeout: 8_000 }).toBe(1)
-      expect(dialogTexts[0]).toMatch(/^confirm: .*unsaved changes/i)
-      await expect(tabs).toHaveCount(withDirty)
+      }
+      window.on('dialog', onDialog)
+      try {
+        await window.keyboard.press(`${mod}+KeyW`)
+        await expect(window.getByTestId('unsaved-changes-dialog')).toBeVisible({ timeout: 8_000 })
+        await window.getByTestId('unsaved-cancel-btn').click()
+        await expect(window.getByTestId('unsaved-changes-dialog')).toHaveCount(0)
+        await expect(tabs).toHaveCount(withDirty)
 
-      window.once('dialog', async (d) => {
-        await d.accept()
-      })
-      await window.keyboard.press(`${mod}+KeyW`)
-      await expect(tabs).toHaveCount(withDirty - 1, { timeout: 8_000 })
+        await window.keyboard.press(`${mod}+KeyW`)
+        await window.getByTestId('unsaved-discard-btn').click()
+        await expect(tabs).toHaveCount(withDirty - 1, { timeout: 8_000 })
+        expect(nativeDialogs).toEqual([])
+      } finally {
+        window.off('dialog', onDialog)
+      }
 
       await app.close()
       app = undefined

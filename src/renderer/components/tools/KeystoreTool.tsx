@@ -62,8 +62,9 @@ export default function KeystoreTool() {
   }, [])
 
   // Dirty-guard (§9.7): mirror the session dirty flag onto the Keystore tool tab
-  // so the shared `closeTabSafely` window.confirm guards a tool-tab close, and
-  // warn the OS before the whole window/app closes on a dirty session.
+  // so the shared unsaved-changes question (`requestCloseTab`) guards a
+  // tool-tab close, and warn the OS before the whole window/app closes on a
+  // dirty session.
   const dirty = s.dirty
   useEffect(() => {
     const tab = useTabsStore.getState().tabs.find((tb) => tb.protocol === 'tools.keystore')

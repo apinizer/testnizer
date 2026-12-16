@@ -23,8 +23,8 @@
 
 import { useTabsStore } from '../stores/tabs.store'
 import { useRequestStore } from '../stores/request.store'
-import { activateTabStores, forgetProtocolLost } from './activate-tab'
-import { closeTabSafely } from './cleanup-tab-state'
+import { forgetProtocolLost } from './activate-tab'
+import { closeTabNow } from './cleanup-tab-state'
 import type { Tab, TreeNode } from '../types'
 
 /** Unbind one tab from its row; keeps it open and dirty. */
@@ -79,16 +79,11 @@ export function releaseTabsForDeletedRows(refs: RowRefs): ReleasedTabs {
     else released.closed.push(t.id)
   }
   for (const id of released.orphaned) orphanTab(id)
-  // `force`: a clean tab has nothing to confirm. Tears down its protocol
-  // slices first (`cleanupTabState` needs the tab still in the store).
-  for (const id of released.closed) closeTabSafely(id, { force: true })
-  // Same as the tab-strip close: point the protocol stores at the tab that
-  // became active (Workbench also does it on `activeTabId` change, but the
-  // sidebar must not depend on that being mounted).
-  const nextActive = useTabsStore.getState().activeTabId
-  if (released.closed.length > 0 && nextActive && nextActive !== before.activeTabId) {
-    activateTabStores(nextActive)
-  }
+  // A clean tab has nothing to ask. `closeTabNow` tears its protocol slices
+  // down and, like the tab-strip close, points the protocol stores at the tab
+  // that became active (the sidebar must not depend on the Workbench's own
+  // effect being mounted).
+  for (const id of released.closed) closeTabNow(id)
   return released
 }
 

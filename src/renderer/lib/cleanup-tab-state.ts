@@ -1,14 +1,13 @@
 // Per-tab state cleanup helper, shared by every code path that closes a
-// tab. Workbench's Ctrl+W handler / tab-X button / bulk-close action and
-// AppShell's File → Close Tab menu must all route through this — otherwise
-// closing via one path leaks the protocol-store slice (and any live
-// WebSocket / SSE / gRPC subscription) while closing via another path
-// cleans up correctly. Was previously a private function inside
-// Workbench.tsx, but the v1.4.4 menu fix needs it from AppShell too.
+// tab. The "close this tab" surfaces (lib/close-tab.ts `requestCloseTab`),
+// the tab strip's bulk-close actions and a deleted row's clean tab must all
+// route through this — otherwise closing via one path leaks the protocol-store
+// slice (and any live WebSocket / SSE / gRPC subscription) while closing via
+// another path cleans up correctly (v1.4.4 close-bypass).
 
 import { useTabsStore } from '../stores/tabs.store'
-import { t } from './i18n'
 import type { Tab } from '../types'
+import { activateTabStores } from './activate-tab'
 import { forgetStoredAuth } from './stored-auth-credentials'
 import { useRequestStore } from '../stores/request.store'
 import { useSoapStore } from '../stores/soap.store'
@@ -60,24 +59,24 @@ export function releaseTabState(closing: Tab): void {
 }
 
 /**
- * Close a tab the safe way: prompt to confirm when there are unsaved
- * edits, tear down per-tab protocol state, then remove the tab. Returns
- * `true` if the tab was closed, `false` if the user cancelled.
+ * Close a tab NOW — no question asked: tear down its per-tab state, drop it
+ * from the strip and point every protocol store at the tab that became active
+ * (the sidebar paths must not depend on the Workbench's own effect for that).
+ * No response clear: by then the response store already follows the surviving
+ * tab, and clearing would discard the response of a tab the user never closed
+ * (issue #112).
  *
- * The dirty prompt is intentionally `window.confirm` (matching
- * Workbench's existing Ctrl+W path) — we don't want a custom modal here
- * because the user is closing a tab and probably wants instant feedback,
- * not another modal-on-modal interaction.
+ * The dirty check is the caller's. Every "close this tab" surface goes through
+ * `requestCloseTab` (lib/close-tab.ts), which asks first (issue #363); a
+ * deleted row's clean tab (lib/orphan-tab.ts) has nothing to ask. Returns
+ * `false` when the tab is not open.
  */
-export function closeTabSafely(tabId: string, options?: { force?: boolean }): boolean {
+export function closeTabNow(tabId: string): boolean {
   const tabs = useTabsStore.getState()
-  const target = tabs.tabs.find((t) => t.id === tabId)
-  if (!target) return false
-  if (!options?.force && target.isDirty) {
-    const ok = window.confirm(t('tabStrip.confirmCloseUnsaved'))
-    if (!ok) return false
-  }
+  if (!tabs.tabs.some((t) => t.id === tabId)) return false
   cleanupTabState(tabId)
   tabs.closeTab(tabId)
+  const next = useTabsStore.getState().activeTabId
+  if (next) activateTabStores(next)
   return true
 }

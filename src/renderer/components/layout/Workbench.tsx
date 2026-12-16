@@ -9,7 +9,7 @@ import { editorProtocol, isBlankScratchTab } from '../../lib/tab-kind'
 import { defaultRequestTabName } from '../../lib/endpoint-name'
 import { openEndpointTab } from '../../lib/open-endpoint-tab'
 import { activateTabStores, cloneTabStores, switchActiveTab } from '../../lib/activate-tab'
-import { useTranslation, t as translate } from '../../lib/i18n'
+import { useTranslation } from '../../lib/i18n'
 import { formatCount } from '../../lib/plural'
 import { useScrollStrip } from '../../lib/use-scroll-strip'
 import UrlBar from './UrlBar'
@@ -72,14 +72,14 @@ import { openSuiteItemTab } from '../../lib/open-endpoint-tab'
 import EnvironmentSelector from '../shared/EnvironmentSelector'
 import { T } from '../../styles/tokens'
 
-// `cleanupTabState` moved to ../../lib/cleanup-tab-state so the AppShell
-// File → Close Tab menu path can share it (otherwise closing via the menu
-// leaked protocol-store slices that the in-Workbench Ctrl+W path cleaned
-// up — v1.4.4 close-bypass).
+// `cleanupTabState` lives in ../../lib/cleanup-tab-state so every close path
+// shares it (otherwise one path leaked protocol-store slices another cleaned
+// up — v1.4.4 close-bypass). Closing ONE tab — ×, Close, Mod+W, File → Close
+// Tab, the palette — is `requestCloseTab` and its one dialog (issue #363).
 import { cleanupTabState } from '../../lib/cleanup-tab-state'
-import { saveTabForClose } from '../../lib/save-tab-for-close'
+import { requestCloseTab } from '../../lib/close-tab'
 import { ensureWithheldCredentialsLoaded } from '../../lib/withheld-credentials'
-import UnsavedChangesDialog from '../modals/UnsavedChangesDialog'
+import TabCloseDialog from '../modals/TabCloseDialog'
 import { EditorVisibilityProvider } from '../../lib/editor-visibility'
 import { copyName } from '../../lib/copy-name'
 
@@ -150,9 +150,6 @@ export function EndpointTabBar() {
   // last tab" — drawn as a marker on the right edge of the strip.
   const [dropBeforeId, setDropBeforeId] = useState<string | null | undefined>(undefined)
   const moveTab = useTabsStore((s) => s.moveTab)
-  // Tab pending an unsaved-changes confirm on close (issue #9), + Save in-flight.
-  const [closeConfirmTabId, setCloseConfirmTabId] = useState<string | null>(null)
-  const [closeSaving, setCloseSaving] = useState(false)
 
   const TAB_DND_MIME = 'application/testnizer-tab'
 
@@ -443,33 +440,6 @@ export function EndpointTabBar() {
     switchActiveTab(tabId)
   }
 
-  /** Switch the active tab + every protocol store to `tabId`. */
-  function activateTab(tabId: string) {
-    activateTabStores(tabId)
-  }
-
-  /** Actually close a tab (cleanup + close + re-sync the new active tab). */
-  function doCloseTab(tabId: string) {
-    cleanupTabState(tabId)
-    closeTab(tabId)
-    const newActiveId = useTabsStore.getState().activeTabId
-    // No clear here either: by this point the response store has already been
-    // re-pointed at the surviving tab, so clearing would discard the response
-    // of a tab the user never closed (issue #112). The closed tab's own slice
-    // is dropped by the store's own subscription.
-    if (newActiveId) activateTab(newActiveId)
-  }
-
-  /** Close a tab, prompting first if it has unsaved changes (issue #9). */
-  function requestCloseTab(tabId: string) {
-    const tab = useTabsStore.getState().tabs.find((t) => t.id === tabId)
-    if (tab?.isDirty) {
-      setCloseConfirmTabId(tabId)
-    } else {
-      doCloseTab(tabId)
-    }
-  }
-
   function handleCloseTab(tabId: string, e: React.MouseEvent) {
     e.stopPropagation()
     requestCloseTab(tabId)
@@ -503,32 +473,6 @@ export function EndpointTabBar() {
     if (next < 0 || at < 0) return
     e.preventDefault()
     all[next].focus()
-  }
-
-  // ─── Unsaved-changes confirm handlers (issue #9) ────────────────
-  // Save & Close: `saveTabForClose` is the one implementation (the header's
-  // project-tab close uses it too). Only a real save closes the tab; Save As
-  // (never-saved / orphaned tab, issues #101 / #269) and a failure keep it open.
-  async function handleCloseSave() {
-    const tabId = closeConfirmTabId
-    if (!tabId) return
-    setCloseSaving(true)
-    const outcome = await saveTabForClose(tabId)
-    setCloseSaving(false)
-    if (outcome === 'failed') return // keep the dialog open: retry or cancel
-    setCloseConfirmTabId(null)
-    if (outcome === 'saved') doCloseTab(tabId)
-  }
-
-  function handleCloseDiscard() {
-    const tabId = closeConfirmTabId
-    setCloseConfirmTabId(null)
-    if (tabId) doCloseTab(tabId)
-  }
-
-  function handleCloseCancel() {
-    if (closeSaving) return
-    setCloseConfirmTabId(null)
   }
 
   /**
@@ -932,15 +876,6 @@ export function EndpointTabBar() {
           </TabContextMenuShell>,
           document.body,
         )}
-
-      <UnsavedChangesDialog
-        open={closeConfirmTabId !== null}
-        itemName={tabs.find((t) => t.id === closeConfirmTabId)?.name ?? 'this request'}
-        saving={closeSaving}
-        onSave={handleCloseSave}
-        onDiscard={handleCloseDiscard}
-        onCancel={handleCloseCancel}
-      />
     </div>
   )
 }
@@ -1083,19 +1018,12 @@ export default function Workbench() {
         return
       }
       // Physical W on macOS: Option turns Cmd+Option+W into "∑" (issue #257).
+      // Mod+Alt+W force-closes; plain Mod+W asks like the × (issue #363).
       if (isCloseTabKey(e)) {
-        const force = e.altKey
         const currentId = useTabsStore.getState().activeTabId
         if (!currentId) return
         e.preventDefault()
-        const target = useTabsStore.getState().tabs.find((t) => t.id === currentId)
-        if (!force && target?.isDirty) {
-          // Module-level `translate`: this listener is registered once.
-          const ok = window.confirm(translate('tabStrip.confirmCloseUnsaved'))
-          if (!ok) return
-        }
-        cleanupTabState(currentId)
-        useTabsStore.getState().closeTab(currentId)
+        requestCloseTab(currentId, { force: e.altKey })
       }
     }
     window.addEventListener('keydown', onKey)
@@ -1412,6 +1340,9 @@ export default function Workbench() {
         {content}
       </ErrorBoundary>
       {hasToolTabs && <PersistentToolTabs visible={toolActive} />}
+      {/* One unsaved-changes question for every "close this tab" surface,
+          outside the content branches so it shows whichever one is up. */}
+      <TabCloseDialog />
     </div>
   )
 }
