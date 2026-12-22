@@ -21,6 +21,7 @@
  *    LLM calls per prompt, with a visible note;
  *  - Stop aborts the LLM stream, a running tool call and a pending question.
  */
+import { isConnectionErrorInfo, type ConnectionErrorInfo } from '../../shared/connection-error'
 import {
   AI_TOOL_LOOP_MAX_ROUNDS,
   AI_TOOL_RESULT_MAX_CHARS,
@@ -123,6 +124,8 @@ export interface AiLoopResult {
   turn: AiAssistantTurn
   outcome: 'done' | 'cancelled' | 'error'
   error?: string
+  /** Set when the call never got an answer: what failed, for the UI's language. */
+  errorInfo?: ConnectionErrorInfo
   rounds: number
 }
 
@@ -232,10 +235,17 @@ export async function runAiTurn(
     outcome: AiLoopResult['outcome'],
     rounds: number,
     error?: string,
+    errorInfo?: ConnectionErrorInfo,
   ): AiLoopResult => {
     if (calls.length > 0) turn = { ...turn, metrics: sumTurnMetrics(calls) }
     if (error) turn = { ...turn, error }
-    return { turn, outcome, rounds, ...(error ? { error } : {}) }
+    return {
+      turn,
+      outcome,
+      rounds,
+      ...(error ? { error } : {}),
+      ...(errorInfo ? { errorInfo } : {}),
+    }
   }
 
   try {
@@ -388,7 +398,13 @@ export async function runAiTurn(
         calls.push(metrics)
         io.onCall(metrics)
         if (aborted) return finish('cancelled', round)
-        return finish('error', round, err instanceof Error ? err.message : String(err))
+        const info = (err as { info?: unknown } | null)?.info
+        return finish(
+          'error',
+          round,
+          err instanceof Error ? err.message : String(err),
+          isConnectionErrorInfo(info) ? info : undefined,
+        )
       }
       const metrics: AiCallMetrics = {
         status: end?.status ?? null,

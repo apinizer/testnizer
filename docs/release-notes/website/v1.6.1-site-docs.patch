@@ -1,0 +1,172 @@
+diff --git a/website/src/content/docs/certificates.md b/website/src/content/docs/certificates.md
+index b3225b8b..4ed2d209 100644
+--- a/website/src/content/docs/certificates.md
++++ b/website/src/content/docs/certificates.md
+@@ -109,8 +109,9 @@ if it is already installed on your computer.
+ Under **CA Certificates**, click **Add CA Certificate** and pick the CA's `.crt`, `.cer`
+ or `.pem` file. The checkbox at the start of its row turns it on or off.
+ 
+-The CA applies to all HTTPS, WebSocket (wss://), and gRPC TLS connections
+-made from that project.
++The CA applies to every TLS connection the project makes: HTTP, SOAP, GraphQL,
++WebSocket, Socket.IO, SSE, MQTT, gRPC, MCP and AI Chat. Publicly trusted servers stay
++trusted.
+ 
+ ## Security notes
+ 
+@@ -139,6 +140,6 @@ On macOS the file pickers open folders whose names end in `.jks`, `.p12`, `.pfx`
+ 
+ ## gRPC certificates
+ 
+-gRPC TLS uses the same project certificate store. In the gRPC editor's
+-**Connection** panel, pick **Mutual TLS** and select the hostname pattern that
+-matches your server. See the [gRPC guide](/docs/protocols/grpc) for details.
++With **TLS** on, gRPC uses the same project certificates: every CA you added, and the
++client certificate whose host matches the server. See the
++[gRPC guide](/docs/protocols/grpc) for details.
+diff --git a/website/src/content/docs/faq.md b/website/src/content/docs/faq.md
+index 611ee0b4..32ce1684 100644
+--- a/website/src/content/docs/faq.md
++++ b/website/src/content/docs/faq.md
+@@ -208,17 +208,18 @@ unattended runs today, use the in-app **Scheduler**, and save the **HTML** or
+ 
+ Yes. Set an HTTP proxy in **Settings → Network → Proxy**, or for one project in its
+ **Project Settings**. It applies to HTTP, SOAP, GraphQL (subscriptions included),
+-WebSocket, Socket.IO, MQTT and SSE. Hosts in **Bypass for hosts** go out directly.
++WebSocket, Socket.IO, MQTT, SSE, gRPC, MCP and AI Chat. Hosts in **Bypass for hosts** go
++out directly; list `localhost` and `127.0.0.1` there if you use local servers.
+ SOCKS proxies are not supported yet, and a request set to use one fails with a message.
+-gRPC, MCP and AI Chat do not use this setting.
+ 
+ Proxy authentication (username and password) is supported. The password is
+ encrypted with the OS keychain (`safeStorage`) and is not written to collection or
+ environment files.
+ 
+ With **Use system proxy**, HTTP requests read the `HTTP_PROXY`, `HTTPS_PROXY` and
+-`NO_PROXY` environment variables, not the macOS or Windows network settings. WebSocket,
+-Socket.IO, MQTT, SSE and GraphQL subscriptions use only a custom proxy.
++`NO_PROXY` environment variables, not the macOS or Windows network settings; gRPC reads
++`grpc_proxy`, `https_proxy`, `http_proxy` and `no_proxy`. WebSocket, Socket.IO, MQTT, SSE,
++GraphQL subscriptions, MCP and AI Chat use only a custom proxy.
+ 
+ ---
+ 
+diff --git a/website/src/content/docs/protocols/grpc.md b/website/src/content/docs/protocols/grpc.md
+index abd26699..393fce42 100644
+--- a/website/src/content/docs/protocols/grpc.md
++++ b/website/src/content/docs/protocols/grpc.md
+@@ -58,18 +58,15 @@ Leading schemes are stripped automatically — `grpc://`, `grpcs://`, `http://`,
+ and `https://` all work. If no port is specified, Testnizer appends `:443` when
+ TLS is enabled and `:80` when it is not.
+ 
+-**TLS / mTLS** is configured in the **Connection** panel:
+-
+-| Option | Description |
+-|---|---|
+-| **Plaintext** | Unencrypted gRPC (`grpc://`) |
+-| **Server TLS** | Verifies server certificate using the system trust store (or a custom CA you add) |
+-| **Mutual TLS** | Also sends a client certificate — pick from the project's certificate store |
+-
+-For server TLS without a valid CA, you can add a self-signed CA certificate
+-in **Settings → Certificates** and Testnizer will trust it for that hostname.
+-gRPC always verifies the server certificate (there is no switch to turn that off) and
+-does not use the proxy setting.
++The **TLS** button next to the address switches between plaintext and TLS. With TLS
++on, the project's [certificates](/docs/certificates) apply: every CA you added is
++trusted, and the client certificate whose host matches the server is sent (mTLS).
++gRPC always verifies the server certificate; there is no switch to turn that off. For
++a self-signed server, add its CA certificate to the project.
++
++A custom proxy set in Project Settings or Settings applies to gRPC too; hosts in
++**Bypass for hosts** connect directly. See the
++[FAQ](/docs/faq#does-testnizer-support-proxy-servers).
+ 
+ ## Service and method
+ 
+diff --git a/website/src/content/docs/tr/certificates.md b/website/src/content/docs/tr/certificates.md
+index fb863a0d..45cf32d3 100644
+--- a/website/src/content/docs/tr/certificates.md
++++ b/website/src/content/docs/tr/certificates.md
+@@ -106,8 +106,8 @@ yüklü olsa bile onu buraya ekleyin.
+ **CA Sertifikaları** altında **CA Sertifikası Ekle**'ye tıklayın ve CA'nın `.crt`, `.cer`
+ veya `.pem` dosyasını seçin. Satırın başındaki onay kutusu onu açar ya da kapatır.
+ 
+-CA, o projeden yapılan tüm HTTPS, WebSocket (wss://) ve gRPC TLS bağlantılarına
+-uygulanır.
++CA, projenin yaptığı her TLS bağlantısına uygulanır: HTTP, SOAP, GraphQL, WebSocket,
++Socket.IO, SSE, MQTT, gRPC, MCP ve AI Chat. Herkesçe güvenilen sunuculara güven sürer.
+ 
+ ## Güvenlik notları
+ 
+@@ -135,6 +135,6 @@ dosya gibi değil, içine göz atabileceğiniz klasör olarak açar.
+ 
+ ## gRPC sertifikaları
+ 
+-gRPC TLS, aynı proje sertifika deposunu kullanır. gRPC düzenleyicisinin **Bağlantı**
+-panelinde **Karşılıklı TLS**'yi seçin ve sunucunuzla eşleşen ana bilgisayar adı
+-kalıbını seçin. Ayrıntılar için [gRPC kılavuzuna](/tr/docs/protocols/grpc) bakın.
++**TLS** açıkken gRPC aynı proje sertifikalarını kullanır: eklediğiniz her CA ve host'u
++sunucuyla eşleşen istemci sertifikası. Ayrıntılar için
++[gRPC kılavuzuna](/tr/docs/protocols/grpc) bakın.
+diff --git a/website/src/content/docs/tr/faq.md b/website/src/content/docs/tr/faq.md
+index 39015025..2426882f 100644
+--- a/website/src/content/docs/tr/faq.md
++++ b/website/src/content/docs/tr/faq.md
+@@ -206,18 +206,19 @@ koşum için şimdilik uygulama içi **Scheduler**'ı kullanın ve herhangi bir
+ ## Testnizer proxy sunucuları destekliyor mu?
+ 
+ Evet. **Ayarlar → Ağ → Proxy** bölümünden ya da tek proje için **Proje Ayarları**'ndan bir
+-HTTP proxy ayarlayın. HTTP, SOAP, GraphQL (abonelikler dahil), WebSocket, Socket.IO, MQTT ve
+-SSE için geçerlidir. **Bu host'lar için bypass** listesindeki host'lar doğrudan çıkar. SOCKS
+-proxy henüz desteklenmiyor; SOCKS ayarlı istek mesajla başarısız olur. gRPC, MCP ve AI Chat
+-bu ayarı kullanmaz.
++HTTP proxy ayarlayın. HTTP, SOAP, GraphQL (abonelikler dahil), WebSocket, Socket.IO, MQTT,
++SSE, gRPC, MCP ve AI Chat için geçerlidir. **Bu host'lar için bypass** listesindeki host'lar
++doğrudan çıkar; yerel sunucu kullanıyorsanız `localhost` ve `127.0.0.1`'i oraya yazın. SOCKS
++proxy henüz desteklenmiyor; SOCKS ayarlı istek mesajla başarısız olur.
+ 
+ Proxy kimlik doğrulama (kullanıcı adı ve parola) desteklenir. Parola, işletim
+ sistemi anahtarlığıyla (`safeStorage`) şifrelenir ve koleksiyon veya ortam
+ dosyalarına yazılmaz.
+ 
+ **Sistem proxy'sini kullan** seçiliyse HTTP istekleri macOS ya da Windows ağ ayarlarını değil
+-`HTTP_PROXY`, `HTTPS_PROXY` ve `NO_PROXY` ortam değişkenlerini okur. WebSocket, Socket.IO, MQTT,
+-SSE ve GraphQL abonelikleri yalnız özel proxy kullanır.
++`HTTP_PROXY`, `HTTPS_PROXY` ve `NO_PROXY` ortam değişkenlerini okur; gRPC `grpc_proxy`,
++`https_proxy`, `http_proxy` ve `no_proxy` değişkenlerini okur. WebSocket, Socket.IO, MQTT, SSE,
++GraphQL abonelikleri, MCP ve AI Chat yalnız özel proxy kullanır.
+ 
+ ---
+ 
+diff --git a/website/src/content/docs/tr/protocols/grpc.md b/website/src/content/docs/tr/protocols/grpc.md
+index 300dc174..c275f436 100644
+--- a/website/src/content/docs/tr/protocols/grpc.md
++++ b/website/src/content/docs/tr/protocols/grpc.md
+@@ -58,18 +58,15 @@ Başlangıç şemaları otomatik olarak kaldırılır — `grpc://`, `grpcs://`,
+ ve `https://` hepsi çalışır. Port belirtilmezse Testnizer, TLS etkinken `:443`,
+ etkin değilken `:80` ekler.
+ 
+-**TLS / mTLS**, **Bağlantı** panelinde yapılandırılır:
+-
+-| Seçenek | Açıklama |
+-|---|---|
+-| **Plaintext** | Şifrelenmemiş gRPC (`grpc://`) |
+-| **Server TLS** | Sistem güven deposunu (veya eklediğiniz özel CA'yı) kullanarak sunucu sertifikasını doğrular |
+-| **Mutual TLS** | Ayrıca bir istemci sertifikası gönderir — projenin sertifika deposundan seçin |
+-
+-Geçerli CA'sı olmayan sunucu TLS için **Ayarlar → Sertifikalar** bölümüne öz imzalı
+-bir CA sertifikası ekleyebilirsiniz; Testnizer bu hostname için ona güvenir.
+-gRPC sunucu sertifikasını her zaman doğrular (bunu kapatan bir anahtar yoktur) ve proxy
+-ayarını kullanmaz.
++Adresin yanındaki **TLS** düğmesi düz metin ile TLS arasında geçiş yapar. TLS açıkken
++projenin [sertifikaları](/tr/docs/certificates) geçerlidir: eklediğiniz her CA'ya
++güvenilir ve host'u sunucuyla eşleşen istemci sertifikası gönderilir (mTLS). gRPC sunucu
++sertifikasını her zaman doğrular; bunu kapatan bir anahtar yoktur. Öz imzalı bir sunucu
++için CA sertifikasını projeye ekleyin.
++
++Proje Ayarları'nda ya da Ayarlar'da tanımlı özel proxy gRPC için de geçerlidir; **Bu
++host'lar için bypass** listesindeki host'lara doğrudan bağlanılır. Bkz.
++[SSS](/tr/docs/faq#testnizer-proxy-sunucuları-destekliyor-mu).
+ 
+ ## Servis ve metod
+ 

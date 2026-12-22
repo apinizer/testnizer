@@ -2,14 +2,13 @@ import * as grpc from '@grpc/grpc-js'
 import * as protoLoader from '@grpc/proto-loader'
 import { randomUUID, createHash } from 'crypto'
 import { performance } from 'perf_hooks'
-import { createSecureContext, type SecureContextOptions } from 'tls'
 import { app, BrowserWindow } from 'electron'
 import { join as joinPath, resolve as resolvePath, sep as pathSep } from 'path'
 import { lstat, mkdir, rename, rm, stat, writeFile } from 'fs/promises'
 import axios from 'axios'
 import { InputDocumentError } from '../../shared/bounded-document'
 import { assertProtoImportsSafe } from '../import/proto-refs'
-import { describeGrpcStatus } from '../lib/error-classifier'
+import { describeGrpcFailure, grpcChannel, type GrpcNetwork } from '../lib/grpc-channel'
 import { fetchReflection } from './grpc-reflection'
 
 // ─── Types ───────────────────────────────────────────────────
@@ -41,7 +40,7 @@ export interface GrpcMethodInfo {
   requestSkeleton?: string
 }
 
-export interface GrpcExecuteOptions {
+export interface GrpcExecuteOptions extends GrpcNetwork {
   serverAddress: string
   protoPath: string
   serviceName: string
@@ -49,9 +48,6 @@ export interface GrpcExecuteOptions {
   requestBody: string
   metadata?: Record<string, string>
   timeout?: number
-  useTls?: boolean
-  /** The project's certificates for the server's host. */
-  certificates?: SecureContextOptions
   sslVerification?: boolean
   /**
    * Optional abort signal — when fired, the in-flight unary call is
@@ -229,18 +225,6 @@ function findServiceClient(
   }
 
   return null
-}
-
-// ─── Helper: create credentials ─────────────────────────────
-
-function createCredentials(
-  useTls?: boolean,
-  certificates?: SecureContextOptions,
-): grpc.ChannelCredentials {
-  if (!useTls) return grpc.credentials.createInsecure()
-  if (!certificates || Object.keys(certificates).length === 0) return grpc.credentials.createSsl()
-  // `createSsl` takes no PFX and no key passphrase.
-  return grpc.credentials.createFromSecureContext(createSecureContext(certificates))
 }
 
 // ─── Helper: create metadata ────────────────────────────────
@@ -658,8 +642,7 @@ export async function executeUnary(options: GrpcExecuteOptions): Promise<GrpcRes
       }
     }
 
-    const credentials = createCredentials(options.useTls, options.certificates)
-    const client = new ServiceClient(options.serverAddress, credentials)
+    const client = new ServiceClient(...grpcChannel(options.serverAddress, options))
 
     const metadata = createMetadata(options.metadata)
 
@@ -719,7 +702,7 @@ export async function executeUnary(options: GrpcExecuteOptions): Promise<GrpcRes
               requestId,
               protocol: 'grpc',
               timing: { total: Math.round(endTime - startTime) },
-              error: describeGrpcStatus(err.code, err.details ?? err.message).message,
+              error: describeGrpcFailure(err, options),
               grpcStatus: err.code,
               grpcStatusMessage: err.details,
               responseMetadata:
@@ -802,8 +785,7 @@ export async function executeServerStream(
       throw new Error(`Service not found: ${options.serviceName}`)
     }
 
-    const credentials = createCredentials(options.useTls, options.certificates)
-    const client = new ServiceClient(options.serverAddress, credentials)
+    const client = new ServiceClient(...grpcChannel(options.serverAddress, options))
     const metadata = createMetadata(options.metadata)
 
     let requestMessage: Record<string, unknown>
@@ -856,7 +838,7 @@ export async function executeServerStream(
       sendStreamEvent(windowId, {
         streamId,
         type: 'error',
-        error: describeGrpcStatus(err.code, err.details ?? err.message).message,
+        error: describeGrpcFailure(err, options),
         grpcStatus: err.code,
         grpcStatusMessage: err.details,
         timestamp: Date.now(),
@@ -922,19 +904,17 @@ export function clearProtoCache(): void {
  */
 export async function loadFromReflection(
   address: string,
-  useTls?: boolean,
-  certificates?: SecureContextOptions,
+  network: GrpcNetwork = {},
 ): Promise<GrpcServiceDescription> {
-  const credentials = createCredentials(useTls, certificates)
   const reflectionServiceNames = [
     'grpc.reflection.v1.ServerReflection',
     'grpc.reflection.v1alpha.ServerReflection',
   ]
 
-  let lastError: Error | null = null
+  let lastError: unknown = null
   for (const svc of reflectionServiceNames) {
     try {
-      const reflection = await fetchReflection(address, credentials, svc)
+      const reflection = await fetchReflection(grpcChannel(address, network), svc)
       const packageDefinition = protoLoader.loadFileDescriptorSetFromBuffer(
         reflection.fileDescriptorSetBuffer,
         {
@@ -966,18 +946,19 @@ export async function loadFromReflection(
       }
       return { protoPath, packageName, services }
     } catch (err) {
-      lastError = err as Error
+      lastError = err
     }
   }
 
-  throw new Error(
-    `Server does not support gRPC reflection (tried v1 and v1alpha): ${lastError?.message ?? 'unknown error'}`,
-  )
+  const { code, message } = lastError as grpc.ServiceError
+  const reason =
+    network.proxy && code ? describeGrpcFailure(lastError as grpc.ServiceError, network) : message
+  throw new Error(`Server does not support gRPC reflection (tried v1 and v1alpha): ${reason}`)
 }
 
 // ─── Client Streaming ───────────────────────────────────────
 
-export interface GrpcClientStreamOptions {
+export interface GrpcClientStreamOptions extends GrpcNetwork {
   serverAddress: string
   protoPath: string
   serviceName: string
@@ -985,9 +966,6 @@ export interface GrpcClientStreamOptions {
   messages: string[] // Array of JSON message strings
   metadata?: Record<string, string>
   timeout?: number
-  useTls?: boolean
-  /** The project's certificates for the server's host. */
-  certificates?: SecureContextOptions
 }
 
 export async function executeClientStream(options: GrpcClientStreamOptions): Promise<GrpcResponse> {
@@ -1007,8 +985,7 @@ export async function executeClientStream(options: GrpcClientStreamOptions): Pro
       }
     }
 
-    const credentials = createCredentials(options.useTls, options.certificates)
-    const client = new ServiceClient(options.serverAddress, credentials)
+    const client = new ServiceClient(...grpcChannel(options.serverAddress, options))
     const metadata = createMetadata(options.metadata)
 
     const deadline = options.timeout
@@ -1046,7 +1023,7 @@ export async function executeClientStream(options: GrpcClientStreamOptions): Pro
               requestId,
               protocol: 'grpc',
               timing: { total: Math.round(endTime - startTime) },
-              error: describeGrpcStatus(err.code, err.details ?? err.message).message,
+              error: describeGrpcFailure(err, options),
               grpcStatus: err.code,
               grpcStatusMessage: err.details,
               actualRequest: {
@@ -1103,16 +1080,13 @@ export async function executeClientStream(options: GrpcClientStreamOptions): Pro
 
 // ─── Bidi Streaming ─────────────────────────────────────────
 
-export interface GrpcBidiStreamOptions {
+export interface GrpcBidiStreamOptions extends GrpcNetwork {
   serverAddress: string
   protoPath: string
   serviceName: string
   methodName: string
   metadata?: Record<string, string>
   timeout?: number
-  useTls?: boolean
-  /** The project's certificates for the server's host. */
-  certificates?: SecureContextOptions
   /**
    * Whether the server returns a stream (`true` — true bidi) or a single
    * response (`false` — client_streaming). When false, grpc-js's stub is
@@ -1147,6 +1121,7 @@ function attachStreamLifecycleEvents(
   call: grpc.ClientDuplexStream<unknown, unknown> | grpc.ClientWritableStream<unknown>,
   streamId: string,
   windowId: number,
+  network: GrpcNetwork,
 ): void {
   call.on('end', () => {
     activeStreams.delete(streamId)
@@ -1158,7 +1133,7 @@ function attachStreamLifecycleEvents(
     sendStreamEvent(windowId, {
       streamId,
       type: 'error',
-      error: describeGrpcStatus(err.code, err.details ?? err.message).message,
+      error: describeGrpcFailure(err, network),
       grpcStatus: err.code,
       grpcStatusMessage: err.details,
       timestamp: Date.now(),
@@ -1190,8 +1165,7 @@ export async function startBidiStream(
       throw new Error(`Service not found: ${options.serviceName}`)
     }
 
-    const credentials = createCredentials(options.useTls, options.certificates)
-    const client = new ServiceClient(options.serverAddress, credentials)
+    const client = new ServiceClient(...grpcChannel(options.serverAddress, options))
     const metadata = createMetadata(options.metadata)
 
     const deadline = options.timeout
@@ -1221,7 +1195,7 @@ export async function startBidiStream(
         })
       })
 
-      attachStreamLifecycleEvents(call, streamId, windowId)
+      attachStreamLifecycleEvents(call, streamId, windowId, options)
     } else {
       // client_streaming: writable stream + unary callback. We surface the
       // unary response as a synthetic 'data' event so the renderer's
@@ -1233,7 +1207,7 @@ export async function startBidiStream(
           sendStreamEvent(windowId, {
             streamId,
             type: 'error',
-            error: describeGrpcStatus(err.code, err.details ?? err.message).message,
+            error: describeGrpcFailure(err, options),
             grpcStatus: err.code,
             grpcStatusMessage: err.details,
             timestamp: Date.now(),
@@ -1254,7 +1228,7 @@ export async function startBidiStream(
       // Status / transport-level error events still fire on the writable
       // stream itself; wire those (no native 'data'/'end' — those come from
       // the callback above).
-      attachStreamLifecycleEvents(call, streamId, windowId)
+      attachStreamLifecycleEvents(call, streamId, windowId, options)
     }
 
     return streamId

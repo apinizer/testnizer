@@ -857,6 +857,10 @@ export async function* streamChatRound(
     headers,
     body: JSON.stringify(body),
     signal,
+  }).catch(async (err: unknown) => {
+    // "fetch failed" says nothing: name what happened, as every connection does.
+    const { toConnectionError } = await import('../lib/error-classifier')
+    throw signal?.aborted ? err : toConnectionError(err, { protocol: 'http', url: endpoint })
   })
 
   if (!response.ok || !response.body) throw await httpError(response)

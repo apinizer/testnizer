@@ -269,6 +269,14 @@ export interface HttpRequestOptions {
     }
   }
   /**
+   * The certificates for the host a redirect leads to. Without it a redirect to
+   * another host carries no client certificate.
+   */
+  certificatesFor?: (url: string) => {
+    certificates?: HttpRequestOptions['certificates']
+    error?: string
+  }
+  /**
    * Override TLS protocol/cipher selection. Used by the BadSSL test matrix
    * (talking to deliberately-broken servers) and by enterprise users whose
    * legacy backends still require TLS 1.0 / RC4 / weak DH parameters.
@@ -451,6 +459,55 @@ function redirectCookieHook(
     headers[key ?? 'Cookie'] = value
     state.lastHopCookie = value
     state.hopCookies.push(value)
+  }
+}
+
+/** A client certificate as Node TLS options, every key named: one hop's replaces the last's. */
+function clientCertOptions(
+  certificates: HttpRequestOptions['certificates'],
+): Pick<https.AgentOptions, 'pfx' | 'cert' | 'key' | 'passphrase'> {
+  const { pfx, cert, key, passphrase } = certificates?.clientCert ?? {}
+  return {
+    pfx,
+    cert: pfx ? undefined : cert,
+    key: pfx ? undefined : key,
+    passphrase: passphrase || undefined,
+  }
+}
+
+/**
+ * axios `beforeRedirect`: the client certificate of the NEXT hop's host. The
+ * agent of the first request would offer its own to every host it is sent to.
+ */
+function redirectCertificateHook(
+  options: HttpRequestOptions,
+  firstAgent: https.Agent,
+  agentWith: (clientCert: ReturnType<typeof clientCertOptions>) => https.Agent,
+): (hop: Record<string, unknown>) => void {
+  const hostOf = (url: unknown): string | undefined =>
+    typeof url === 'string' && URL.canParse(url) ? new URL(url).hostname : undefined
+  const firstHost = hostOf(options.url)
+  let host = firstHost
+  let agent = firstAgent
+  return (hop) => {
+    const agents = hop.agents as { https?: unknown }
+    // axios put its proxy tunnel there; it reads the request's own TLS options.
+    const tunnelled = agents.https !== firstAgent && agents.https !== agent
+    const nextHost = hostOf(hop.href)
+    if (nextHost === host) {
+      if (!tunnelled) agents.https = agent
+      return
+    }
+    host = nextHost
+    const next =
+      nextHost === firstHost
+        ? { certificates: options.certificates }
+        : (options.certificatesFor?.(String(hop.href)) ?? {})
+    if ('error' in next && next.error) throw new Error(next.error)
+    const clientCert = clientCertOptions(next.certificates)
+    agent = agentWith(clientCert)
+    if (!tunnelled) agents.https = agent
+    Object.assign(hop, clientCert)
   }
 }
 
@@ -1077,9 +1134,10 @@ interface SocketTimings {
  * own engine do — capture `lookup`, `connect`, `secureConnect` once per
  * socket and subtract the previous timestamp to get the phase duration.
  */
-function attachSocketTimings(httpsAgent: https.Agent, httpAgent: http.Agent): SocketTimings {
-  const timings: SocketTimings = {}
-
+function attachSocketTimings(
+  agents: Array<https.Agent | http.Agent>,
+  timings: SocketTimings = {},
+): SocketTimings {
   function instrument<TAgent extends http.Agent | https.Agent>(agent: TAgent): void {
     type CreateConnFn = (
       options: http.ClientRequestArgs,
@@ -1113,8 +1171,7 @@ function attachSocketTimings(httpsAgent: https.Agent, httpAgent: http.Agent): So
     }
   }
 
-  instrument(httpsAgent)
-  instrument(httpAgent)
+  for (const agent of agents) instrument(agent)
   return timings
 }
 
@@ -1374,8 +1431,6 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
       // Honor the per-request "Max redirects" value; 0 (or follow-off)
       // disables following so the raw 3xx is returned (issues #25, #26).
       maxRedirects: options.followRedirects === false ? 0 : (options.maxRedirects ?? 5),
-      // Each hop's Set-Cookie into the jar, the jar's cookies onto the next hop (issue #333).
-      beforeRedirect: redirectCookieHook(options.projectId, userCookie, redirectState),
       validateStatus: () => true, // Accept all status codes
       // Fetch raw bytes so binary payloads (images / PDFs / octet-stream)
       // survive instead of being mangled by UTF-8 text decoding (issue #25).
@@ -1394,17 +1449,6 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
     const httpsAgentOpts: https.AgentOptions = { rejectUnauthorized }
     if (options.certificates?.caCerts?.length) {
       httpsAgentOpts.ca = withDefaultRoots(options.certificates.caCerts)
-    }
-    const clientCert = options.certificates?.clientCert
-    if (clientCert) {
-      if (clientCert.pfx) {
-        httpsAgentOpts.pfx = clientCert.pfx
-        if (clientCert.passphrase) httpsAgentOpts.passphrase = clientCert.passphrase
-      } else {
-        if (clientCert.cert) httpsAgentOpts.cert = clientCert.cert
-        if (clientCert.key) httpsAgentOpts.key = clientCert.key
-        if (clientCert.passphrase) httpsAgentOpts.passphrase = clientCert.passphrase
-      }
     }
     // TLS protocol / cipher override — needed for BadSSL `tlsv10`/`tlsv11`,
     // `rc4`/`threedes`/`nullcipher`, and `dh480`/`dh512` scenarios. Passing
@@ -1436,11 +1480,25 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
     // via config, so force keep-alive when the auth type is ntlm.
     const needKeepAlive = options.auth?.type === 'ntlm'
     if (needKeepAlive) httpsAgentOpts.keepAlive = true
-    const httpsAgent = new https.Agent(httpsAgentOpts)
+    const httpsAgent = new https.Agent({
+      ...httpsAgentOpts,
+      ...clientCertOptions(options.certificates),
+    })
     const httpAgent = new http.Agent(needKeepAlive ? { keepAlive: true } : {})
-    const socketTimings = attachSocketTimings(httpsAgent, httpAgent)
+    const socketTimings = attachSocketTimings([httpsAgent, httpAgent])
     config.httpsAgent = httpsAgent
     config.httpAgent = httpAgent
+    const hopCookies = redirectCookieHook(options.projectId, userCookie, redirectState)
+    const hopCertificate = redirectCertificateHook(options, httpsAgent, (clientCert) => {
+      const hopAgent = new https.Agent({ ...httpsAgentOpts, ...clientCert })
+      attachSocketTimings([hopAgent], socketTimings)
+      return hopAgent
+    })
+    // Each hop's Set-Cookie into the jar, the jar's cookies onto the next hop (issue #333).
+    config.beforeRedirect = (hop, response, request) => {
+      hopCookies(hop, response, request)
+      hopCertificate(hop)
+    }
 
     // Proxy configuration
     if (

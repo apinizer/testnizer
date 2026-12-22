@@ -20,6 +20,7 @@
  */
 
 import * as grpc from '@grpc/grpc-js'
+import type { grpcChannel } from '../lib/grpc-channel'
 import * as protobuf from 'protobufjs'
 
 // ─── Inline reflection.proto (subset we actually use) ─────────
@@ -201,8 +202,7 @@ function encodeVarint(n: number): Buffer {
  * exposes (plus their imports).
  */
 export async function fetchReflection(
-  address: string,
-  credentials: grpc.ChannelCredentials,
+  channel: ReturnType<typeof grpcChannel>,
   reflectionService = 'grpc.reflection.v1.ServerReflection',
 ): Promise<ReflectionResult> {
   ensureProtoTypes()
@@ -211,7 +211,7 @@ export async function fetchReflection(
   }
 
   const methodPath = `/${reflectionService}/ServerReflectionInfo`
-  const client = new grpc.Client(address, credentials, {})
+  const client = new grpc.Client(...channel)
 
   // protobuf-encoded serializer/deserializer (replaces the old broken JSON impl)
   const serializeRequest = (msg: object): Buffer => {
