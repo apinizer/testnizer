@@ -133,15 +133,13 @@ The optional **app password** is a lock on launch, not database encryption.
 
 ## How are certificates and private keys stored?
 
-Client certificate files (PEM / P12) are referenced by their file path. The
+Testnizer copies the certificate and key files (PEM / P12) you pick into the `certs`
+folder of its application data directory and reads them from there. The copies are not
+encrypted by Testnizer; see [Security notes](/docs/certificates#security-notes). The
 private key passphrase, if any, is encrypted with Electron `safeStorage` — the OS
 keychain: Keychain on macOS, DPAPI on Windows, libsecret on Linux. Where no keychain
 is available on Linux, the passphrase is stored without encryption on your computer.
 It is never written to project files, Git or exports.
-
-The certificate files themselves are never copied into the application data
-directory — Testnizer reads them from the path you specify at the time each
-request is made.
 
 ---
 

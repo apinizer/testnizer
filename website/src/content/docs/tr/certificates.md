@@ -10,8 +10,8 @@ vardır — bir projeye eklediğiniz sertifikalar diğerlerinde görünmez.
 
 ## Sertifika deposu
 
-**Ayarlar → Sertifikalar**'ı açın (veya sol alt köşedeki sertifika simgesine
-tıklayın). Depoda iki bölüm vardır:
+Ağaçta projeye sağ tıklayın, **Proje ayarları**'nı seçin ve **Sertifikalar**'ı açın.
+Depoda iki bölüm vardır:
 
 - **İstemci sertifikaları** — TLS el sıkışması sırasında sunucuya sunulur
   (karşılıklı TLS / mTLS)
@@ -50,39 +50,32 @@ dışa aktarılmış bir projede görünemez.
 Bu bir eklemedir: yukarıdaki dosya seçiciler değişmedi ve varsayılan olarak
 kalıyor. Keystore bir kaynak daha, yerine geçen bir şey değil.
 
-### PEM sertifikası ekleme
+### İstemci sertifikası ekleme
 
-1. **Sertifika ekle**'ye tıklayın
-2. **PEM** formatını seçin
-3. Sertifika dosyasını seçin (`.crt` veya `.pem`)
-4. Özel anahtar dosyasını seçin (`.key`)
-5. Anahtar şifrelenmiş ise parola ifadesini girin (isteğe bağlı)
-6. **Ana bilgisayar adı** kalıbını ayarlayın — aşağıya bakın
-7. **Kaydet**'e tıklayın
+1. **İstemci Sertifikaları** altında **İstemci Sertifikası Ekle**'ye tıklayın ve
+   sertifika dosyasını seçin (`.crt`, `.cer` veya `.pem`)
+2. Yeni satıra sunucunun host'unu yazın. Yazana kadar sertifika **her** host'la eşleşir
+3. Özel anahtarı **KEY dosyası**'ndan seçin. `.pfx` / `.p12` paketi için bunun yerine
+   **PFX dosyası**'nı kullanın; paket seçilince CRT ve KEY dosyalarının yerine geçer
+4. Anahtarın ya da paketin parolası varsa **Passphrase** alanına yazın
 
-### PFX sertifikası ekleme
+Kaydet düğmesi yoktur; her değişiklik yapıldığı anda kaydedilir. Satırın başındaki
+onay kutusu sertifikayı açar ya da kapatır.
 
-1. **Sertifika ekle**'ye tıklayın
-2. **PFX** formatını seçin
-3. `.pfx` veya `.p12` dosyasını seçin
-4. Parola ifadesini girin
-5. **Ana bilgisayar adı** kalıbını ayarlayın
-6. **Kaydet**'e tıklayın
+### Host eşleştirme
 
-### Ana bilgisayar adı eşleştirme
+Testnizer, sertifikanın host'unu istek URL'sindeki host'la karşılaştırır. Alana
+yapıştırılan şema, port ya da yol yok sayılır.
 
-Her sertifika girişinin bir ana bilgisayar adı alanı vardır. Testnizer, TLS el
-sıkışması sırasında gönderilen SNI'ye (Sunucu Adı Belirtimi) göre sertifikayı
-seçer. Ana bilgisayar adı alanı şunları destekler:
-
-| Kalıp | Eşleşir |
+| Host | Eşleşir |
 |---|---|
-| `api.example.com` | Yalnızca tam eşleşme |
-| `*.example.com` | `example.com`'un herhangi bir alt etki alanı |
-| `*` | Tüm sunucular (geliştirme ortamları için genel eşleşme olarak kullanın) |
+| `api.example.com` | Yalnızca o host |
+| `*.example.com` | `example.com` ve tüm alt etki alanları |
+| `*` ya da boş | Her host |
 
-Birden fazla sertifika bir ana bilgisayar adıyla eşleşirse, en spesifik kalıp
-kazanır (tam > alt etki alanı joker > `*`).
+Birden fazla etkin istemci sertifikası aynı host'la eşleşirse **en son eklenen**
+kullanılır; daha önce eklenen bir sertifika host'u birebir yazsa bile. Çakışan
+host'lardan kaçının ya da gerekmeyen sertifikaları kapatın.
 
 ### Koşular da istemci sertifikası sunar
 
@@ -105,43 +98,27 @@ kimliksiz göndermek yerine o tek isteği net bir mesajla başarısız kılar.
 Sunucunuz özel bir CA tarafından imzalanmış bir sertifika sunduğunda bunu kullanın
 — kendi PKI'nızı yönettiğiniz kurumsal ağlarda ve internetsiz ortamlarda yaygındır.
 
-Buraya bir CA sertifikası eklemek, onu işletim sistemi güven deposuna yükleme
-ihtiyacını ortadan kaldırır ve onu Testnizer ile sınırlı tutar.
+İstekler işletim sisteminin güven deposunu kullanmaz. Özel CA'nız bilgisayarınızda
+yüklü olsa bile onu buraya ekleyin.
 
 ### CA sertifikası ekleme
 
-1. **Ayarlar → Sertifikalar**'da **CA Sertifikaları** sekmesine tıklayın
-2. **CA sertifikası ekle**'ye tıklayın
-3. CA `.pem` veya `.crt` dosyasını seçin
-4. Bir etiket verin (ör. `Dahili PKI Kök CA`)
-5. **Kaydet**'e tıklayın
+**CA Sertifikaları** altında **CA Sertifikası Ekle**'ye tıklayın ve CA'nın `.crt`, `.cer`
+veya `.pem` dosyasını seçin. Satırın başındaki onay kutusu onu açar ya da kapatır.
 
 CA, o projeden yapılan tüm HTTPS, WebSocket (wss://) ve gRPC TLS bağlantılarına
 uygulanır.
 
-### Sistem güven deposunu devre dışı bırakma (gelişmiş)
-
-Varsayılan olarak Testnizer, işletim sistemi sertifika deposuna artı eklediğiniz
-CA'lara güvenir. Yalnızca eklediğiniz CA'lara güvenmek için (işletim sistemi güven
-deposunu yok sayarak) CA Sertifikaları sekmesinde **Yalnızca özel CA'ları kullan**
-seçeneğini etkinleştirin. Bu, her güvenilir köke ilişkin açık denetim istediğiniz
-sıfır güvenli ortamlarda kullanışlıdır.
-
-## İstek başına sertifika geçersiz kılma
-
-HTTP istekleri için isteğin **Ayarlar** panelinde (dişli simgesi) proje sertifika
-ayarlarını geçersiz kılabilirsiniz. Bir koleksiyondaki tek bir uç nokta için farklı
-bir sertifika gerektiğinde kullanışlıdır.
-
 ## Güvenlik notları
 
-Özel anahtarlar, işletim sistemi anahtarlığı kullanılarak şifreli olarak saklanır
-(Electron'da `safeStorage.encryptString`). PFX eklerken girdiğiniz parola ifadesi
-de aynı şekilde saklanır — hiçbir zaman düz metin olarak diske yazılmaz.
+Testnizer, seçtiğiniz sertifika ve anahtar dosyalarını uygulama veri dizinindeki `certs`
+klasörüne kopyalar ve oradan okur. Testnizer bu kopyaları **şifrelemez**: macOS ve
+Linux'ta onları yalnızca sizin kullanıcı hesabınız okuyabilir, ama o klasörü okuyabilen
+herkes anahtarları da okuyabilir. Bu önemliyse anahtarı parolayla koruyun ve disk
+şifrelemesi kullanın.
 
-Sertifikalar projenin yerel SQLite veritabanında saklanır. Veritabanını taşımak
-veya kopyalamak özel anahtarları açığa çıkarmaz; anahtarlar işletim sistemi
-anahtarlığındadır ve yalnızca bağlantı zamanında ana süreçte şifresi çözülür.
+Parola, işletim sistemi anahtarlığıyla (Electron `safeStorage`) şifrelenir. Linux'ta
+anahtarlık yoksa şifrelenmeden saklanır.
 
 ## Git ve proje dosyalarında sertifikalar
 

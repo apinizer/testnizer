@@ -133,14 +133,13 @@ Opsiyonel **uygulama şifresi** açılışta bir kilittir, veritabanı şifrelem
 
 ## Sertifikalar ve özel anahtarlar nasıl saklanır?
 
-İstemci sertifika dosyaları (PEM / P12) dosya yollarıyla başvurulur. Özel anahtar
+Testnizer, seçtiğiniz sertifika ve anahtar dosyalarını (PEM / P12) uygulama veri
+dizinindeki `certs` klasörüne kopyalar ve oradan okur. Bu kopyaları şifrelemez; bkz.
+[Güvenlik notları](/tr/docs/certificates#güvenlik-notları). Özel anahtar
 parolası, varsa, Electron `safeStorage` ile — işletim sistemi anahtarlığıyla —
 şifrelenir: macOS'ta Keychain, Windows'ta DPAPI, Linux'ta libsecret. Linux'ta
 anahtarlık yoksa parola bilgisayarınızda şifrelenmeden saklanır. Proje dosyalarına,
 Git'e ya da dışa aktarımlara asla yazılmaz.
-
-Sertifika dosyalarının kendisi asla uygulama veri dizinine kopyalanmaz —
-Testnizer onları her istek yapıldığında belirttiğiniz yoldan okur.
 
 ---
 
