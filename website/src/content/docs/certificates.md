@@ -11,8 +11,8 @@ others.
 
 ## Certificate store
 
-Open **Settings → Certificates** (or click the certificate icon in the
-bottom-left footer). The store has two sections:
+Right-click the project in the tree, choose **Project settings** and open
+**Certificates**. The store has two sections:
 
 - **Client certificates** — presented to the server during TLS handshake
   (mutual TLS / mTLS)
@@ -50,39 +50,33 @@ in a log, or in an exported project.
 This is additive: the file pickers above are unchanged and remain the default.
 A keystore is one more source, not a replacement.
 
-### Adding a PEM certificate
+### Adding a client certificate
 
-1. Click **Add certificate**
-2. Select format **PEM**
-3. Pick the certificate file (`.crt` or `.pem`)
-4. Pick the private key file (`.key`)
-5. Enter the passphrase if the key is encrypted (optional)
-6. Set the **Hostname** pattern — see below
-7. Click **Save**
+1. Under **Client Certificates**, click **Add Client Certificate** and pick the
+   certificate file (`.crt`, `.cer` or `.pem`)
+2. In the new row, type the server's host. Until you do, the certificate matches
+   **every** host
+3. Pick the private key in **KEY file**. For a `.pfx` / `.p12` bundle, pick it in
+   **PFX file** instead; it is then used in place of the CRT and KEY files
+4. If the key or the bundle has a passphrase, type it in **Passphrase**
 
-### Adding a PFX certificate
-
-1. Click **Add certificate**
-2. Select format **PFX**
-3. Pick the `.pfx` or `.p12` file
-4. Enter the passphrase
-5. Set the **Hostname** pattern
-6. Click **Save**
+There is no Save button: each change is saved as you make it. The checkbox at the
+start of the row turns the certificate on or off.
 
 ### Hostname matching
 
-Each certificate entry has a hostname field. Testnizer selects the
-certificate based on the SNI (Server Name Indication) sent during the TLS
-handshake. The hostname field supports:
+Testnizer compares the certificate's host with the host in the request URL. A
+scheme, port or path pasted into the field is ignored.
 
-| Pattern | Matches |
+| Host | Matches |
 |---|---|
-| `api.example.com` | Exact match only |
-| `*.example.com` | Any subdomain of `example.com` |
-| `*` | All hosts (use as a catch-all for dev environments) |
+| `api.example.com` | That host only |
+| `*.example.com` | `example.com` and all its subdomains |
+| `*` or empty | Every host |
 
-If multiple certificates match a hostname, the most specific pattern wins
-(exact > subdomain wildcard > `*`).
+If several enabled client certificates match a host, the one added **last** is used,
+even when an earlier one names the host exactly. Avoid overlapping hosts, or turn
+off the certificates you do not need.
 
 ### Runs present client certificates too
 
@@ -107,44 +101,28 @@ Use this when your server presents a certificate signed by a private CA —
 common in corporate networks and air-gapped environments where you manage your
 own PKI.
 
-Adding a CA certificate here avoids the need to install it in the OS trust
-store and keeps it scoped to Testnizer.
+Requests do not use the operating system's trust store. Add your private CA here even
+if it is already installed on your computer.
 
 ### Adding a CA certificate
 
-1. In **Settings → Certificates**, click the **CA Certificates** tab
-2. Click **Add CA certificate**
-3. Pick the CA `.pem` or `.crt` file
-4. Give it a label (e.g. `Internal PKI Root CA`)
-5. Click **Save**
+Under **CA Certificates**, click **Add CA Certificate** and pick the CA's `.crt`, `.cer`
+or `.pem` file. The checkbox at the start of its row turns it on or off.
 
 The CA applies to all HTTPS, WebSocket (wss://), and gRPC TLS connections
 made from that project.
 
-### Disabling system trust store (advanced)
-
-By default, Testnizer trusts the OS certificate store plus any CAs you've
-added. To trust **only** your added CAs (ignoring the OS trust store), turn
-on **Use custom CAs only** in the CA Certificates tab. This is useful in
-zero-trust environments where you want explicit control over every trusted
-root.
-
-## Per-request certificate override
-
-For HTTP requests, you can override the project certificate settings in the
-request's **Settings** panel (gear icon). Useful when you need a different
-certificate for one endpoint in a collection.
-
 ## Security notes
 
-Private keys are stored encrypted at rest using the OS keychain
-(`safeStorage.encryptString` on Electron). The passphrase you enter when
-adding a PFX is stored the same way — it is never written to disk in plain
-text.
+Testnizer copies the certificate and key files you pick into the `certs` folder of its
+application data directory and reads them from there. The copies are **not** encrypted
+by Testnizer: on macOS and Linux only your user account can read them, but anyone who
+can read that folder can read the keys. Protect a key with a passphrase, and use disk
+encryption, when that matters.
 
-Certificates are stored in the project's local SQLite database. Moving or
-copying the database does not expose the private keys; the keys are in the
-OS keychain and only decrypted in the main process at connection time.
+The passphrase is encrypted with the operating system's keychain (Electron
+`safeStorage`). Where no keychain is available on Linux, it is stored without
+encryption.
 
 ## Certificates in Git and project files
 
