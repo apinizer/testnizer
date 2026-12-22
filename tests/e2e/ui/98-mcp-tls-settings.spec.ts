@@ -151,7 +151,6 @@ uiTest.describe('Issue #374 — MCP Connect follows Project settings → Certifi
       await verify.uncheck()
       await modal.getByRole('button', { name: 'Save Changes', exact: true }).click()
       await expect.poll(() => ownSslVerification(window, pid), { timeout: 8_000 }).toBe(false)
-      if (await modal.isVisible()) await window.keyboard.press('Escape')
       await expect(modal).toBeHidden({ timeout: 8_000 })
 
       await expectConnects(window)
