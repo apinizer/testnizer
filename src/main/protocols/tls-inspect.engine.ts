@@ -35,6 +35,7 @@
  * cert (mTLS), which is consumed by tls.connect in main and never echoed back.
  */
 
+import type { Duplex } from 'node:stream'
 import * as tls from 'node:tls'
 import { withDefaultRoots } from '../lib/default-roots'
 import { buildCertificateInfo, type CertificateInfo } from '../lib/keystore'
@@ -68,6 +69,8 @@ export interface TlsInspectOptions {
   cipherPreset?: CipherPresetName
   /** Handshake budget; defaults to ~10s. */
   timeoutMs?: number
+  /** The connection to run TLS over, when not a direct one (a proxy tunnel). */
+  openStream?: (host: string, port: number) => Duplex
   /** Extra trust anchors — MERGED with system roots for the VALIDATE verdict (F-2). */
   caCerts?: Buffer[]
   /** Optional mTLS client certificate (already-resolved buffers, F-6). */
@@ -385,7 +388,8 @@ export async function inspectTls(opts: TlsInspectOptions): Promise<TlsInspectRes
     }, timeoutMs)
 
     try {
-      socket = tls.connect(connectOpts)
+      const stream = opts.openStream?.(host, port)
+      socket = tls.connect(stream ? { ...connectOpts, socket: stream } : connectOpts)
     } catch (e) {
       // Synchronous throw (e.g. an invalid option BoringSSL rejects) — handle it
       // rather than let it escape as an unhandled rejection.

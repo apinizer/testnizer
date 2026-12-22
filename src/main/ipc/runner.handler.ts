@@ -13,7 +13,7 @@ import {
 // THE single cert-attach function — shared with the Send path (`request:send`).
 // Importing it (rather than copying the logic) is what keeps Send≡Run parity
 // structural: one host-match, one keystore branch, one fail-loud message.
-import { loadCertificatesFor } from './request.handler'
+import { loadCertificatesFor, redirectCertificates } from './request.handler'
 // The Console panel is fed from the HANDLER layer, not the engine — Send logs
 // in `request.handler`, every protocol logs in its own handler. The runner
 // called the engine directly and logged nowhere, so a folder/suite run was
@@ -50,15 +50,11 @@ import {
   resolveFollowRedirects,
   resolveHttpTimeout,
   resolveMcpTimeout,
-  resolveProxy,
   resolveSslVerification,
   withCriticalFlag,
-  withProxyCredentials,
-  type ProxySetting,
 } from '../../shared/request-settings'
 import { NotFoundError, ipcResult } from '../lib/ipc-helpers'
 import { resolveTlsPayload } from '../lib/tls-presets'
-import { decryptSecret } from '../lib/secure-storage'
 import { soapTransportForRow, withSoapTransportHeaders } from '../../shared/soap-transport'
 import { protocolMetadataOf } from '../../shared/protocol-metadata'
 import { graphqlJson } from '../../shared/codegen/normalize'
@@ -102,6 +98,7 @@ import type {
 import type { StoredProjectSettings } from '../lib/project-settings'
 import { mcpCallOnce, type McpOneShotCall, type McpTransport } from '../protocols/mcp.engine'
 import { createProjectFetch, type ProjectFetch } from './project-fetch'
+import { savedProxy } from '../lib/saved-proxy'
 import { isStdioServerTrusted, MCP_STDIO_UNTRUSTED_MESSAGE } from '../lib/mcp-stdio-trust'
 import {
   isProjectScriptsBlocked,
@@ -315,28 +312,12 @@ export function inheritedNetworkFor(
     proxy?: StoredProjectSettings['proxy']
   },
 ): InheritedNetwork {
-  const proxy = resolveProxy(project?.proxy, app.proxy)
   return {
     sslVerification: { project: project?.sslVerification, app: app.sslVerification },
     followRedirects: { project: project?.followRedirects, app: app.followRedirects },
     tls: resolveTlsPayload(project?.tls),
-    proxy: proxy ? decryptedProxy(proxy) : undefined,
+    proxy: savedProxy(project?.proxy, app.proxy),
   }
-}
-
-/**
- * The resolved proxy as Send receives it from `settings:get`: every key kept
- * (`bypass`, `proxyType` — tester report 2026-11-11: a field-by-field rebuild
- * dropped both, so Run proxied a bypassed host and used a SOCKS proxy as HTTP),
- * only the password decrypted, and the login normalised again after decryption
- * (a password this keychain cannot open decrypts to `''`).
- */
-function decryptedProxy(proxy: ProxySetting): ProxySetting {
-  if (!proxy.auth) return proxy
-  return withProxyCredentials({
-    ...proxy,
-    auth: { ...proxy.auth, password: decryptSecret(proxy.auth.password) ?? '' },
-  })
 }
 
 function isSavedGraphqlSubscription(requestSchema: string | null): boolean {
@@ -2149,6 +2130,7 @@ async function runEndpointStep(
       const { certificates, error } = loadCertificatesFor(options.projectId, resolvedOptions.url)
       if (error) throw new Error(error)
       if (certificates) resolvedOptions.certificates = certificates
+      Object.assign(resolvedOptions, redirectCertificates(options.projectId))
     }
 
     // Make THIS request abortable, so "Stop now" halts at the click instead of
@@ -3358,6 +3340,7 @@ async function executeCollection(rawOptions: RunnerExecuteOptions): Promise<Runn
         inheritedNetwork.sslVerification?.app,
       ),
       tls: inheritedNetwork.tls,
+      proxy: inheritedNetwork.proxy,
     }),
     projectAuth,
     iterationData,

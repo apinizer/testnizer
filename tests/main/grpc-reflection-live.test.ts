@@ -43,7 +43,7 @@ async function waitFor(pred: () => boolean, timeoutMs = 10000): Promise<void> {
 
 describeLive('grpc reflection — live (demo.connectrpc.com:443)', () => {
   it('lists Eliza service + methods via reflection', async () => {
-    const desc = await loadFromReflection('demo.connectrpc.com:443', true)
+    const desc = await loadFromReflection('demo.connectrpc.com:443', { useTls: true })
     expect(desc.protoPath).toBe('reflection://demo.connectrpc.com:443')
     const eliza = desc.services.find((s) => s.fullName === 'connectrpc.eliza.v1.ElizaService')
     expect(eliza).toBeDefined()
@@ -51,7 +51,7 @@ describeLive('grpc reflection — live (demo.connectrpc.com:443)', () => {
   }, 30000)
 
   it('Eliza.Say returns a response after reflection-loaded descriptor', async () => {
-    const desc = await loadFromReflection('demo.connectrpc.com:443', true)
+    const desc = await loadFromReflection('demo.connectrpc.com:443', { useTls: true })
     const r = await executeUnary({
       serverAddress: 'demo.connectrpc.com:443',
       protoPath: desc.protoPath,
@@ -65,7 +65,7 @@ describeLive('grpc reflection — live (demo.connectrpc.com:443)', () => {
   }, 30000)
 
   it('Eliza.Converse (bidi-stream) accepts multiple sequential messages', async () => {
-    const desc = await loadFromReflection('demo.connectrpc.com:443', true)
+    const desc = await loadFromReflection('demo.connectrpc.com:443', { useTls: true })
     sentEvents.length = 0
 
     const streamId = await startBidiStream(

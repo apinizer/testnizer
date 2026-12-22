@@ -45,6 +45,7 @@ import {
   type ConnectionErrorInfo,
 } from '../lib/error-classifier'
 import { withDefaultRoots } from '../lib/default-roots'
+import { followRedirects } from './curl-redirects'
 
 /**
  * Locate the curl binary to spawn. Packaged installs ship a per-platform
@@ -760,6 +761,12 @@ export function describeCurlExit(code: number | null, stderr: string): string {
  * which sidecar handled the request.
  */
 export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlApiResponse> {
+  return options.certificatesFor && options.followRedirects !== false
+    ? followRedirects(options, runCurl)
+    : runCurl(options)
+}
+
+async function runCurl(options: HttpRequestOptions): Promise<CurlApiResponse> {
   const requestId = randomUUID()
   const t0 = performance.now()
 

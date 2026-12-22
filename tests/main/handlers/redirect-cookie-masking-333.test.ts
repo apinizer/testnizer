@@ -63,6 +63,7 @@ vi.mock('electron-store', () => ({ default: FakeStore }))
 
 vi.mock('../../../src/main/db/certificate.repo', () => ({
   listCertificatesForHost: () => [],
+  listCertificates: () => [],
   getCertificate: () => undefined,
 }))
 

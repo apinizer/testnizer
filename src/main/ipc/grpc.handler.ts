@@ -19,6 +19,9 @@ import * as historyRepo from '../db/history.repo'
 import type { HistoryConfigured } from '../../shared/history-snapshot'
 import { createPendingRegistry } from '../lib/pending-cancellables'
 import { openFileDialogOptions } from '../lib/open-dialog'
+import type { GrpcNetwork } from '../lib/grpc-channel'
+import { resolveConnectionProxy } from '../lib/proxy-tunnel'
+import { loadSavedProxy } from '../lib/saved-proxy'
 import { projectTlsMaterial } from './request.handler'
 
 const pendingUnaryRequests = createPendingRegistry()
@@ -84,14 +87,22 @@ interface GrpcBidiStreamPayload {
   _projectId?: string
 }
 
-/** The project's certificates for a TLS server, whose address carries no scheme. */
-function grpcCertificates(
+/**
+ * The project's certificates and the saved proxy for a server, whose address
+ * carries no scheme. With no proxy configured, grpc-js reads the environment.
+ */
+async function grpcNetwork(
   address: string,
   { useTls, _projectId }: { useTls?: boolean; _projectId?: string },
-): GrpcExecuteOptions['certificates'] {
-  if (!useTls) return undefined
+): Promise<GrpcNetwork> {
   const authority = address.trim().replace(/^[a-z][a-z\d+.-]*:\/+/i, '')
-  return projectTlsMaterial(_projectId, `https://${authority}`)
+  const url = `${useTls ? 'https' : 'http'}://${authority}`
+  const proxy = await loadSavedProxy(_projectId)
+  return {
+    useTls,
+    ...(useTls ? { certificates: projectTlsMaterial(_projectId, url) } : {}),
+    ...(proxy ? { proxy: resolveConnectionProxy(proxy, url) } : {}),
+  }
 }
 
 export function registerGrpcHandlers(): void {
@@ -151,8 +162,7 @@ export function registerGrpcHandlers(): void {
         requestBody: payload.requestBody,
         metadata: payload.metadata,
         timeout: payload.timeout,
-        useTls: payload.useTls,
-        certificates: grpcCertificates(payload.serverAddress, payload),
+        ...(await grpcNetwork(payload.serverAddress, payload)),
         sslVerification: payload.sslVerification,
         signal: controller?.signal,
       }
@@ -248,8 +258,7 @@ export function registerGrpcHandlers(): void {
         requestBody: payload.requestBody,
         metadata: payload.metadata,
         timeout: payload.timeout,
-        useTls: payload.useTls,
-        certificates: grpcCertificates(payload.serverAddress, payload),
+        ...(await grpcNetwork(payload.serverAddress, payload)),
         sslVerification: payload.sslVerification,
       }
 
@@ -288,8 +297,7 @@ export function registerGrpcHandlers(): void {
       try {
         const serviceDescription = await loadFromReflection(
           payload.address,
-          payload.useTls,
-          grpcCertificates(payload.address, payload),
+          await grpcNetwork(payload.address, payload),
         )
         return { success: true, data: serviceDescription }
       } catch (e) {
@@ -309,8 +317,7 @@ export function registerGrpcHandlers(): void {
         messages: payload.messages,
         metadata: payload.metadata,
         timeout: payload.timeout,
-        useTls: payload.useTls,
-        certificates: grpcCertificates(payload.serverAddress, payload),
+        ...(await grpcNetwork(payload.serverAddress, payload)),
       }
 
       const response = await executeClientStream(options)
@@ -335,8 +342,7 @@ export function registerGrpcHandlers(): void {
         methodName: payload.methodName,
         metadata: payload.metadata,
         timeout: payload.timeout,
-        useTls: payload.useTls,
-        certificates: grpcCertificates(payload.serverAddress, payload),
+        ...(await grpcNetwork(payload.serverAddress, payload)),
         responseStream: payload.responseStream,
       }
 

@@ -404,9 +404,19 @@ export function registerAiChatHandlers(): void {
             })
           } else if (result.outcome === 'error') {
             const error = cleanError(result.error ?? 'AI chat failed')
+            const info = result.errorInfo
             emit(win.id, 'aichat:error', {
               messageId,
               error,
+              ...(info
+                ? {
+                    errorInfo: {
+                      ...info,
+                      message: cleanError(info.message),
+                      ...(info.detail ? { detail: cleanError(info.detail) } : {}),
+                    },
+                  }
+                : {}),
               ...(metrics ? { metrics } : {}),
             })
             logRequestResponse({

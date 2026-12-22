@@ -50,6 +50,7 @@ import {
   persistFinishedTurn,
   pruneOrphanTabConversations,
 } from './ai-chat-conversations'
+import { connectErrorText, type ConnectionErrorInfo } from '../lib/connection-error'
 import { t } from '../lib/i18n'
 
 function defaultKv(key = '', value = '', enabled = true): KeyValuePair {
@@ -1226,9 +1227,15 @@ if (typeof window !== 'undefined' && window.api?.aiChat) {
     useAiChatStore.getState()._onDone(e.messageId, e.truncated === true, e.metrics)
   })
   window.api.aiChat.onError((event) => {
-    const e = event as { messageId: string; error: string; metrics?: AiTurnMetrics }
+    const e = event as {
+      messageId: string
+      error: string
+      errorInfo?: ConnectionErrorInfo
+      metrics?: AiTurnMetrics
+    }
     if (!e?.messageId) return
-    useAiChatStore.getState()._onError(e.messageId, e.error, e.metrics)
+    const error = connectErrorText({ ...e, protocol: 'http' }, e.error)
+    useAiChatStore.getState()._onError(e.messageId, error, e.metrics)
   })
   window.api.aiChat.onCancelled((event) => {
     const e = event as { messageId: string; metrics?: AiTurnMetrics }

@@ -7,7 +7,7 @@ import {
   type OAuth2GrantConfig,
 } from '../protocols/http.engine'
 import * as historyRepo from '../db/history.repo'
-import { listCertificatesForHost } from '../db/certificate.repo'
+import { listCertificates, listCertificatesForHost } from '../db/certificate.repo'
 import { URL } from 'url'
 import { readFileSync } from 'fs'
 import { resolve, extname } from 'path'
@@ -269,6 +269,17 @@ export function projectTlsMaterial(
   return certificates ? certificateTlsMaterial(certificates) : {}
 }
 
+/**
+ * The engine's `certificatesFor`: what a redirect to another host gets. Absent
+ * when the project has no client certificate, so there is nothing to tell apart.
+ */
+export function redirectCertificates(
+  projectId: string,
+): Pick<HttpRequestOptions, 'certificatesFor'> {
+  const hasClient = listCertificates(projectId).some((r) => r.kind === 'client' && r.enabled)
+  return hasClient ? { certificatesFor: (url) => loadCertificatesFor(projectId, url) } : {}
+}
+
 // Map of in-flight request IDs → AbortController, so the renderer can call
 // request:cancel(id) to abort a long-running request (e.g. a user-initiated
 // "cancel" during a slow response).
@@ -343,8 +354,10 @@ export function registerRequestHandlers(): void {
         if (options._projectId && !options.certificates) {
           const { certificates, error } = loadCertificatesFor(options._projectId, options.url)
           if (error) throw new Error(error)
-          if (certificates) {
-            options = { ...options, certificates }
+          options = {
+            ...options,
+            ...(certificates ? { certificates } : {}),
+            ...redirectCertificates(options._projectId),
           }
         }
         // Scope the engine's cookie jar to the active project (issue #104).

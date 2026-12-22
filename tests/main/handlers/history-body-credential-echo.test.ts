@@ -109,6 +109,7 @@ vi.mock('../../../src/main/protocols/soap.engine', () => ({
 
 vi.mock('../../../src/main/db/certificate.repo', () => ({
   listCertificatesForHost: () => [],
+  listCertificates: () => [],
   getCertificate: () => undefined,
 }))
 

@@ -102,6 +102,7 @@ vi.mock('../../../src/main/protocols/http.engine', () => ({
 
 vi.mock('../../../src/main/db/certificate.repo', () => ({
   listCertificatesForHost: () => [],
+  listCertificates: () => [],
   getCertificate: () => undefined,
 }))
 

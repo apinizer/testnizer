@@ -52,6 +52,7 @@ vi.mock('../../../src/main/protocols/http.engine', () => ({
 let certRows: Array<Record<string, unknown>> = []
 vi.mock('../../../src/main/db/certificate.repo', () => ({
   listCertificatesForHost: () => certRows,
+  listCertificates: () => certRows,
   // keystore-bridge imports this for its `certRow` arm — the mock must export
   // it or the resolver's module binding is missing.
   getCertificate: (id: string) => certRows.find((r) => r.id === id),

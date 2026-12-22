@@ -1527,6 +1527,8 @@ interface AiChatKeyWrite {
 interface AiChatErrorEvent {
   messageId: string
   error: string
+  /** The provider could not be reached: what failed, for the UI's language. */
+  errorInfo?: ConnectionErrorInfo
   metrics?: AiTurnMetrics
 }
 
