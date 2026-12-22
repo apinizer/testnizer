@@ -12,7 +12,7 @@ import { redactUrl } from '../lib/security-scan/evidence'
 import { buildMcpSecurityHtmlReport } from '../protocols/mcp-security/report-html'
 import { logEvent } from '../lib/console-logger'
 import { parseMcpAuth } from '../protocols/mcp-auth'
-import { projectFetchFor } from './project-fetch'
+import { projectFetchFor, projectInspectTls } from './project-fetch'
 
 /**
  * MCP Security Scan IPC (issue #142).
@@ -130,8 +130,12 @@ export function registerMcpSecurityHandlers(): void {
     try {
       const req = sanitizeRequest(raw)
       // The tab's project: its certificates and TLS settings apply (issue #374).
-      const { projectId } = raw as Record<string, unknown>
-      const fetch = await projectFetchFor(typeof projectId === 'string' ? projectId : undefined)
+      const { projectId: id } = raw as Record<string, unknown>
+      const projectId = typeof id === 'string' ? id : undefined
+      const deps = {
+        fetch: await projectFetchFor(projectId),
+        inspectTls: projectInspectTls(projectId),
+      }
       const scanId = `mcp-scan-${randomUUID()}`
       const controller = new AbortController()
       scans.set(scanId, controller)
@@ -158,7 +162,7 @@ export function registerMcpSecurityHandlers(): void {
           ...req,
           scanId,
           signal: controller.signal,
-          deps: { fetch },
+          deps,
           onProgress: (p: McpSecurityProgress) =>
             broadcast('mcp:security:progress', { scanId, ...p }),
           onFinding: (finding: McpSecurityFinding) =>

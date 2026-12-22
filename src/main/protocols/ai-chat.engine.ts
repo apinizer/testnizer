@@ -89,6 +89,8 @@ export interface AiStreamOptions {
   temperature?: number
   maxTokens?: number
   signal?: AbortSignal
+  /** The handler passes the project's (certificates, TLS settings); default: the global one. */
+  fetch?: (url: string, init: RequestInit) => Promise<Response>
 }
 
 export interface AiStreamChunk {
@@ -850,7 +852,7 @@ export async function* streamChatRound(
     maxTokens,
   })
 
-  const response = await fetch(endpoint, {
+  const response = await (options.fetch ?? fetch)(endpoint, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),

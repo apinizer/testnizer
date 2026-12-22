@@ -6,7 +6,7 @@
  * paths run but the test resolves quickly.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setupHandlerHarness, makeElectronMock } from './helpers'
 
 const harness = setupHandlerHarness()
@@ -76,12 +76,15 @@ vi.mock('../../../src/main/lib/console-logger', () => ({
 }))
 
 const { registerAiChatHandlers } = await import('../../../src/main/ipc/ai-chat.handler')
-const { setAiKeyStoreForTests, AI_KEYS_STORE_KEY } = await import(
-  '../../../src/main/lib/ai-chat-keys'
-)
+const { setAiKeyStoreForTests, AI_KEYS_STORE_KEY } =
+  await import('../../../src/main/lib/ai-chat-keys')
 
 /** In-memory stand-in for the `settings` electron-store. */
-function memoryStore(): { data: Record<string, unknown>; get(k: string): unknown; set(k: string, v: unknown): void } {
+function memoryStore(): {
+  data: Record<string, unknown>
+  get(k: string): unknown
+  set(k: string, v: unknown): void
+} {
   const data: Record<string, unknown> = {}
   return {
     data,
@@ -92,7 +95,11 @@ function memoryStore(): { data: Record<string, unknown>; get(k: string): unknown
   }
 }
 
-const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+/** The stream starts after the project's TLS settings are read (a lazy `electron-store` import). */
+const flush = async (): Promise<void> => {
+  await vi.dynamicImportSettled()
+  await new Promise((r) => setTimeout(r, 0))
+}
 
 beforeEach(() => {
   harness.reset()
@@ -103,6 +110,9 @@ beforeEach(() => {
   engineSpy.chunks = [{ delta: 'hello' }]
   consoleSpy.entries.length = 0
 })
+
+// A stream a test did not wait for must not land in the next one.
+afterEach(flush)
 
 describe('aichat:send', () => {
   it('forwards user-defined headers and tolerates a missing apiKey (issues #120/#121)', async () => {
@@ -115,9 +125,12 @@ describe('aichat:send', () => {
       messages: [{ role: 'user', content: 'hi' }],
     })) as { success: boolean }
     expect(res.success).toBe(true)
-    await new Promise((r) => setTimeout(r, 0))
+    await flush()
     expect(engineSpy.calls).toHaveLength(1)
-    expect(engineSpy.calls[0].headers).toEqual({ Authorization: 'Bearer gw', 'X-Tenant-Id': 'acme' })
+    expect(engineSpy.calls[0].headers).toEqual({
+      Authorization: 'Bearer gw',
+      'X-Tenant-Id': 'acme',
+    })
     expect(engineSpy.calls[0].apiKey).toBeUndefined()
   })
 
@@ -177,7 +190,10 @@ describe('aichat:send — generation settings + truncation (issue #189)', () => 
   })
 
   it('validates temperature / maxTokens in main — invalid → provider default, huge → capped (issues #188/#189)', async () => {
-    const send = async (temperature: unknown, maxTokens: unknown): Promise<Record<string, unknown>> => {
+    const send = async (
+      temperature: unknown,
+      maxTokens: unknown,
+    ): Promise<Record<string, unknown>> => {
       engineSpy.calls.length = 0
       await harness.invoke('aichat:send', {
         provider: 'openai',

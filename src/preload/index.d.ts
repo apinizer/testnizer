@@ -1445,6 +1445,8 @@ interface AiChatSendPayload {
   prompt?: string
   /** MCP servers offered as tools (issue #180) — absent when none is enabled. */
   tools?: AiChatToolsPayload
+  /** The active project: its certificates and TLS settings apply to the provider call. */
+  projectId?: string
   /** User-defined HTTP headers (issue #120). */
   headers?: Record<string, string>
   temperature?: number

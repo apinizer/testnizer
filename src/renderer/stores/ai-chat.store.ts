@@ -697,6 +697,7 @@ export const useAiChatStore = create<AiChatStore>((set, get) => ({
       }))
 
     try {
+      const projectId = activeProjectIdForAi()
       // MCP servers as tools (issue #180): only the enabled ones; a server
       // that cannot be prepared shows a notice on this turn.
       let tools: Parameters<Window['api']['aiChat']['send']>[0]['tools']
@@ -717,7 +718,6 @@ export const useAiChatStore = create<AiChatStore>((set, get) => ({
           }))
         }
         if (built.servers.length > 0) {
-          const projectId = activeProjectIdForAi()
           tools = {
             ...(projectId ? { projectId } : {}),
             servers: built.servers,
@@ -739,6 +739,7 @@ export const useAiChatStore = create<AiChatStore>((set, get) => ({
         history: prior,
         prompt: resolvedContent,
         ...(tools ? { tools } : {}),
+        ...(projectId ? { projectId } : {}),
         // Generation settings (issue #189) — left out when unset so the
         // provider (or the engine's Anthropic default) decides.
         ...(isValidTemperature(state.temperature) ? { temperature: state.temperature } : {}),

@@ -49,6 +49,8 @@ interface AiChatSendPayload {
   prompt?: string
   /** Tools config (issue #180) — parsed defensively (`ai-chat-payload.ts`). */
   tools?: unknown
+  /** The tab's project: its certificates and TLS settings apply to the provider call. */
+  projectId?: string
   /** User-defined headers (issue #120) — never logged, may carry credentials. */
   headers?: Record<string, string>
   temperature?: number
@@ -330,6 +332,7 @@ export function registerAiChatHandlers(): void {
                 model: payload.model,
                 temperature,
                 maxTokens,
+                fetch: await projectFetchFor(payload.projectId),
               },
               messages,
               ...(tools ? { tools } : {}),

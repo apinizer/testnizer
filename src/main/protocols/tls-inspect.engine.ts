@@ -36,6 +36,7 @@
  */
 
 import * as tls from 'node:tls'
+import { withDefaultRoots } from '../lib/default-roots'
 import { buildCertificateInfo, type CertificateInfo } from '../lib/keystore'
 import {
   normaliseTlsVersion,
@@ -326,7 +327,7 @@ export function buildConnectOptions(
   // F-2 — MERGE extra CA anchors with the system root store; never replace it.
   // Omit `ca` entirely when none supplied so Node uses the default store.
   if (opts.caCerts && opts.caCerts.length > 0) {
-    connectOpts.ca = [...tls.rootCertificates, ...opts.caCerts]
+    connectOpts.ca = withDefaultRoots(opts.caCerts)
   }
 
   // F-6 — optional mTLS client cert (already-resolved buffers).

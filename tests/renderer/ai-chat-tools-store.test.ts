@@ -70,6 +70,7 @@ import {
 import { answerToolApproval } from '../../src/renderer/stores/ai-chat-tools'
 import { useEnvironmentStore } from '../../src/renderer/stores/environment.store'
 import { useTabsStore } from '../../src/renderer/stores/tabs.store'
+import { useWorkspaceStore } from '../../src/renderer/stores/workspace.store'
 import type { AiToolServerConfig } from '../../src/renderer/lib/ai-chat-tools-config'
 import type { AiToolCallPart } from '../../src/shared/ai-chat-types'
 
@@ -136,6 +137,16 @@ describe('Send — tools payload (#180)', () => {
     expect('tools' in lastPayload()).toBe(false)
     expect(lastPayload().prompt).toBe('hello')
     expect(lastPayload().history).toEqual([])
+  })
+
+  it('names the active project, with or without tools: its certificates and TLS settings apply', async () => {
+    useWorkspaceStore.setState({ activeProjectId: 'p-tls' })
+    try {
+      await useAiChatStore.getState().sendPrompt('hello')
+      expect(lastPayload().projectId).toBe('p-tls')
+    } finally {
+      useWorkspaceStore.setState({ activeProjectId: null })
+    }
   })
 
   it('an enabled ad-hoc server goes out resolved through the shared builder', async () => {

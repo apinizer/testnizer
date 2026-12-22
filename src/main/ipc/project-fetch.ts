@@ -1,26 +1,29 @@
 /**
- * The `fetch` of MCP connections (issue #374): what Project settings →
- * Certificates and the app Settings say about TLS, applied to every https
- * request: "SSL certificate verification" (project → app → on), the project's
- * CA and client certificates, and its TLS version / cipher limits.
+ * The `fetch` of MCP connections (issue #374) and of AI Chat's provider calls:
+ * what Project settings → Certificates and the app Settings say about TLS,
+ * applied to every https request: "SSL certificate verification" (project →
+ * app → on), the project's CA and client certificates, and its TLS version /
+ * cipher limits.
  *
  *  - Resolved per HOST, not per connection: a redirect hop or an OAuth
  *    authorization server elsewhere gets its own certificates, never the client
  *    certificate configured for the MCP server.
  *  - A host with nothing configured (and every http:// URL) goes through the
  *    global `fetch`, exactly as before.
- *  - The project's CAs are ADDED to the built-in roots. Node's `ca` option alone
- *    replaces them, which would cut a project with an internal CA off from every
- *    public MCP server.
  *
  * undici's own `fetch` with its own `Agent`: see `openFetchTunnel`
  * (`lib/proxy-tunnel.ts`) for why the global `fetch` cannot take the dispatcher.
  */
-import tls from 'node:tls'
+import type tls from 'node:tls'
 import type { Agent } from 'undici'
 import { loadAppNetworkDefaults, loadProjectSettings } from '../lib/project-settings'
 import { isLegacyTlsVersion, resolveTlsPayload, type TlsOptions } from '../lib/tls-presets'
 import { resolveSslVerification } from '../../shared/request-settings'
+import {
+  inspectTls,
+  type TlsInspectOptions,
+  type TlsInspectResult,
+} from '../protocols/tls-inspect.engine'
 import { certificateTlsMaterial, loadCertificatesFor } from './request.handler'
 
 export type ProjectFetch = (url: string | URL, init?: RequestInit) => Promise<Response>
@@ -49,7 +52,6 @@ function connectOptionsFor(url: URL, options: ProjectFetchOptions): tls.Connecti
   const { minVersion, maxVersion, ciphers } = options.tls ?? {}
   const connect: tls.ConnectionOptions = {
     ...material,
-    ...(material.ca ? { ca: [...tls.rootCertificates, ...material.ca] } : {}),
     ...(minVersion && !isLegacyTlsVersion(minVersion) ? { minVersion } : {}),
     ...(maxVersion && !isLegacyTlsVersion(maxVersion) ? { maxVersion } : {}),
     ...(ciphers ? { ciphers } : {}),
@@ -87,4 +89,20 @@ export async function projectFetchFor(projectId: string | undefined): Promise<Pr
     sslVerification: resolveSslVerification(null, project?.sslVerification, app.sslVerification),
     tls: resolveTlsPayload(project?.tls),
   })
+}
+
+/**
+ * `inspectTls` with the project's certificates for the inspected host: a
+ * server issued by an imported CA is trusted, one that requires a client
+ * certificate can be inspected. "SSL certificate verification" does not count
+ * here: the inspection reports what the certificate is.
+ */
+export function projectInspectTls(
+  projectId: string | undefined,
+): (opts: TlsInspectOptions) => Promise<TlsInspectResult> {
+  return (opts) => {
+    const host = opts.host.includes(':') ? `[${opts.host}]` : opts.host
+    const { certificates } = loadCertificatesFor(projectId, `https://${host}`)
+    return inspectTls({ ...opts, ...certificates })
+  }
 }

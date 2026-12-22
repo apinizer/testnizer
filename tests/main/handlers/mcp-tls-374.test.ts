@@ -336,7 +336,9 @@ describe('createProjectFetch', () => {
     const res = await createProjectFetch({ projectId, sslVerification: true })(caIssuedUrl)
     await res.body?.cancel()
     const { connect: options } = Agent.mock.calls[0][0] as { connect: tls.ConnectionOptions }
-    expect(options.ca).toEqual([...tls.rootCertificates, pem('ca.crt')])
+    const roots = tls.getCACertificates('default').map((c) => Buffer.from(c))
+    expect(roots.length).toBeGreaterThan(50)
+    expect(options.ca).toEqual([...roots, pem('ca.crt')])
     expect(options).not.toHaveProperty('rejectUnauthorized')
   })
 
