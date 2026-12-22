@@ -24,6 +24,7 @@ import { Duplex } from 'node:stream'
 import { HttpsProxyAgent } from 'https-proxy-agent'
 import type { ProxyAgent } from 'undici'
 import type { ConnectionErrorContext } from './error-classifier'
+import { createHostDispatcher, type TlsFor } from './tls-fetch'
 import { SOCKS_PROXY_UNSUPPORTED, isProxyBypassed, isSocksProxy } from '../../shared/proxy-bypass'
 import { proxyCredentials, type ProxySetting } from '../../shared/request-settings'
 
@@ -305,13 +306,17 @@ function textsOf(err: unknown): string {
  * only when a connection needs it. Node's built-in `fetch` is a different copy of
  * undici, and a dispatcher of one copy is not guaranteed to fit the other.
  */
-export function openFetchTunnel(proxy: ResolvedProxy): FetchTunnel {
+export function openFetchTunnel(proxy: ResolvedProxy, tlsFor?: TlsFor): FetchTunnel {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const undici = require('undici') as typeof import('undici')
   const authorization = proxyAuthorization(proxy)
-  const dispatcher: ProxyAgent = new undici.ProxyAgent({
-    uri: proxy.origin,
-    ...(authorization ? { token: authorization } : {}),
+  const dispatcher = createHostDispatcher((url) => {
+    const requestTls = url.protocol === 'https:' ? tlsFor?.(url) : null
+    return new undici.ProxyAgent({
+      uri: proxy.origin,
+      ...(authorization ? { token: authorization } : {}),
+      ...(requestTls ? { requestTls } : {}),
+    } as ConstructorParameters<typeof ProxyAgent>[0])
   })
   let answered = false
   let inFlight = 0

@@ -1,3 +1,4 @@
+import type { SecureContextOptions } from 'node:tls'
 import { createSioClient, type SioClient } from './socketio-client'
 import { toConnectionError } from '../lib/error-classifier'
 import { ProxyTunnel, type ResolvedProxy } from '../lib/proxy-tunnel'
@@ -204,6 +205,8 @@ export async function socketIOConnect(options: {
    * handshake. Cleared once the connection opens or fails.
    */
   pendingId?: string
+  /** The project's certificates for an https:// / wss:// host. */
+  tls?: SecureContextOptions
   /** Resolved by the handler; absent or `null` = direct. */
   proxy?: ResolvedProxy | null
 }): Promise<SocketIOConnectionInfo> {
@@ -222,6 +225,7 @@ export async function socketIOConnect(options: {
       auth: options.auth,
       extraHeaders: options.extraHeaders,
       settings,
+      tls: options.tls,
       ...(tunnel ? { agent: tunnel.agent } : {}),
     })
 

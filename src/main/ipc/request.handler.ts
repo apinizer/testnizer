@@ -255,6 +255,20 @@ export function certificateTlsMaterial(certificates: NonNullable<CertLoadResult[
   }
 }
 
+/**
+ * `certificateTlsMaterial` for the host of a TLS `url`; `{}` when the project has
+ * nothing for it. Throws when a configured client certificate cannot be read: the
+ * connection must not go out without it.
+ */
+export function projectTlsMaterial(
+  projectId: string | undefined,
+  url: string,
+): ReturnType<typeof certificateTlsMaterial> {
+  const { certificates, error } = loadCertificatesFor(projectId, url)
+  if (error) throw new Error(error)
+  return certificates ? certificateTlsMaterial(certificates) : {}
+}
+
 // Map of in-flight request IDs → AbortController, so the renderer can call
 // request:cancel(id) to abort a long-running request (e.g. a user-initiated
 // "cancel" during a slow response).

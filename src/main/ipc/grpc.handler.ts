@@ -19,6 +19,7 @@ import * as historyRepo from '../db/history.repo'
 import type { HistoryConfigured } from '../../shared/history-snapshot'
 import { createPendingRegistry } from '../lib/pending-cancellables'
 import { openFileDialogOptions } from '../lib/open-dialog'
+import { projectTlsMaterial } from './request.handler'
 
 const pendingUnaryRequests = createPendingRegistry()
 
@@ -56,6 +57,7 @@ interface GrpcServerStreamPayload {
   useTls?: boolean
   sslVerification?: boolean
   _tabId?: string
+  _projectId?: string
 }
 
 interface GrpcClientStreamPayload {
@@ -67,6 +69,7 @@ interface GrpcClientStreamPayload {
   metadata?: Record<string, string>
   timeout?: number
   useTls?: boolean
+  _projectId?: string
 }
 
 interface GrpcBidiStreamPayload {
@@ -78,6 +81,17 @@ interface GrpcBidiStreamPayload {
   timeout?: number
   useTls?: boolean
   responseStream?: boolean
+  _projectId?: string
+}
+
+/** The project's certificates for a TLS server, whose address carries no scheme. */
+function grpcCertificates(
+  address: string,
+  { useTls, _projectId }: { useTls?: boolean; _projectId?: string },
+): GrpcExecuteOptions['certificates'] {
+  if (!useTls) return undefined
+  const authority = address.trim().replace(/^[a-z][a-z\d+.-]*:\/+/i, '')
+  return projectTlsMaterial(_projectId, `https://${authority}`)
 }
 
 export function registerGrpcHandlers(): void {
@@ -138,6 +152,7 @@ export function registerGrpcHandlers(): void {
         metadata: payload.metadata,
         timeout: payload.timeout,
         useTls: payload.useTls,
+        certificates: grpcCertificates(payload.serverAddress, payload),
         sslVerification: payload.sslVerification,
         signal: controller?.signal,
       }
@@ -234,6 +249,7 @@ export function registerGrpcHandlers(): void {
         metadata: payload.metadata,
         timeout: payload.timeout,
         useTls: payload.useTls,
+        certificates: grpcCertificates(payload.serverAddress, payload),
         sslVerification: payload.sslVerification,
       }
 
@@ -266,14 +282,21 @@ export function registerGrpcHandlers(): void {
   })
 
   // ─── Server reflection ────────────────────────────────────────
-  ipcMain.handle('grpc:reflect', async (_event, payload: { address: string; useTls?: boolean }) => {
-    try {
-      const serviceDescription = await loadFromReflection(payload.address, payload.useTls)
-      return { success: true, data: serviceDescription }
-    } catch (e) {
-      return { success: false, error: (e as Error).message }
-    }
-  })
+  ipcMain.handle(
+    'grpc:reflect',
+    async (_event, payload: { address: string; useTls?: boolean; _projectId?: string }) => {
+      try {
+        const serviceDescription = await loadFromReflection(
+          payload.address,
+          payload.useTls,
+          grpcCertificates(payload.address, payload),
+        )
+        return { success: true, data: serviceDescription }
+      } catch (e) {
+        return { success: false, error: (e as Error).message }
+      }
+    },
+  )
 
   // ─── Client streaming ────────────────────────────────────────
   ipcMain.handle('grpc:clientStream', async (_event, payload: GrpcClientStreamPayload) => {
@@ -287,6 +310,7 @@ export function registerGrpcHandlers(): void {
         metadata: payload.metadata,
         timeout: payload.timeout,
         useTls: payload.useTls,
+        certificates: grpcCertificates(payload.serverAddress, payload),
       }
 
       const response = await executeClientStream(options)
@@ -312,6 +336,7 @@ export function registerGrpcHandlers(): void {
         metadata: payload.metadata,
         timeout: payload.timeout,
         useTls: payload.useTls,
+        certificates: grpcCertificates(payload.serverAddress, payload),
         responseStream: payload.responseStream,
       }
 

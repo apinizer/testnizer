@@ -570,7 +570,8 @@ export const useGrpcStore = create<GrpcStore>((set, get) => ({
       return
     }
     try {
-      const result = await grpcApi.reflect(address.trim(), useTls)
+      const projectId = useWorkspaceStore.getState().activeProjectId ?? undefined
+      const result = await grpcApi.reflect(address.trim(), useTls, projectId)
       if (result.success && result.data) {
         patchOwner(loadedProtoPatch(result.data))
       } else {

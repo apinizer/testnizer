@@ -2,6 +2,7 @@ import * as grpc from '@grpc/grpc-js'
 import * as protoLoader from '@grpc/proto-loader'
 import { randomUUID, createHash } from 'crypto'
 import { performance } from 'perf_hooks'
+import { createSecureContext, type SecureContextOptions } from 'tls'
 import { app, BrowserWindow } from 'electron'
 import { join as joinPath, resolve as resolvePath, sep as pathSep } from 'path'
 import { lstat, mkdir, rename, rm, stat, writeFile } from 'fs/promises'
@@ -49,6 +50,8 @@ export interface GrpcExecuteOptions {
   metadata?: Record<string, string>
   timeout?: number
   useTls?: boolean
+  /** The project's certificates for the server's host. */
+  certificates?: SecureContextOptions
   sslVerification?: boolean
   /**
    * Optional abort signal — when fired, the in-flight unary call is
@@ -230,11 +233,14 @@ function findServiceClient(
 
 // ─── Helper: create credentials ─────────────────────────────
 
-function createCredentials(useTls?: boolean): grpc.ChannelCredentials {
-  if (useTls) {
-    return grpc.credentials.createSsl()
-  }
-  return grpc.credentials.createInsecure()
+function createCredentials(
+  useTls?: boolean,
+  certificates?: SecureContextOptions,
+): grpc.ChannelCredentials {
+  if (!useTls) return grpc.credentials.createInsecure()
+  if (!certificates || Object.keys(certificates).length === 0) return grpc.credentials.createSsl()
+  // `createSsl` takes no PFX and no key passphrase.
+  return grpc.credentials.createFromSecureContext(createSecureContext(certificates))
 }
 
 // ─── Helper: create metadata ────────────────────────────────
@@ -652,7 +658,7 @@ export async function executeUnary(options: GrpcExecuteOptions): Promise<GrpcRes
       }
     }
 
-    const credentials = createCredentials(options.useTls)
+    const credentials = createCredentials(options.useTls, options.certificates)
     const client = new ServiceClient(options.serverAddress, credentials)
 
     const metadata = createMetadata(options.metadata)
@@ -796,7 +802,7 @@ export async function executeServerStream(
       throw new Error(`Service not found: ${options.serviceName}`)
     }
 
-    const credentials = createCredentials(options.useTls)
+    const credentials = createCredentials(options.useTls, options.certificates)
     const client = new ServiceClient(options.serverAddress, credentials)
     const metadata = createMetadata(options.metadata)
 
@@ -917,8 +923,9 @@ export function clearProtoCache(): void {
 export async function loadFromReflection(
   address: string,
   useTls?: boolean,
+  certificates?: SecureContextOptions,
 ): Promise<GrpcServiceDescription> {
-  const credentials = createCredentials(useTls)
+  const credentials = createCredentials(useTls, certificates)
   const reflectionServiceNames = [
     'grpc.reflection.v1.ServerReflection',
     'grpc.reflection.v1alpha.ServerReflection',
@@ -979,6 +986,8 @@ export interface GrpcClientStreamOptions {
   metadata?: Record<string, string>
   timeout?: number
   useTls?: boolean
+  /** The project's certificates for the server's host. */
+  certificates?: SecureContextOptions
 }
 
 export async function executeClientStream(options: GrpcClientStreamOptions): Promise<GrpcResponse> {
@@ -998,7 +1007,7 @@ export async function executeClientStream(options: GrpcClientStreamOptions): Pro
       }
     }
 
-    const credentials = createCredentials(options.useTls)
+    const credentials = createCredentials(options.useTls, options.certificates)
     const client = new ServiceClient(options.serverAddress, credentials)
     const metadata = createMetadata(options.metadata)
 
@@ -1102,6 +1111,8 @@ export interface GrpcBidiStreamOptions {
   metadata?: Record<string, string>
   timeout?: number
   useTls?: boolean
+  /** The project's certificates for the server's host. */
+  certificates?: SecureContextOptions
   /**
    * Whether the server returns a stream (`true` — true bidi) or a single
    * response (`false` — client_streaming). When false, grpc-js's stub is
@@ -1179,7 +1190,7 @@ export async function startBidiStream(
       throw new Error(`Service not found: ${options.serviceName}`)
     }
 
-    const credentials = createCredentials(options.useTls)
+    const credentials = createCredentials(options.useTls, options.certificates)
     const client = new ServiceClient(options.serverAddress, credentials)
     const metadata = createMetadata(options.metadata)
 

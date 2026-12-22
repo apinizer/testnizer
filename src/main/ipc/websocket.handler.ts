@@ -9,6 +9,7 @@ import {
 import { logEvent } from '../lib/console-logger'
 import { connectFailure } from '../lib/error-classifier'
 import { resolveConnectionProxy } from '../lib/proxy-tunnel'
+import { projectTlsMaterial } from './request.handler'
 import { proxySecretValues } from '../lib/sensitive-scrub'
 import type { ProxySetting } from '../../shared/request-settings'
 import * as historyRepo from '../db/history.repo'
@@ -69,6 +70,7 @@ export function registerWebSocketHandlers(): void {
         headers: payload.headers,
         protocols: payload.protocols,
         rejectUnauthorized: settings ? settings.strictSSL : payload.rejectUnauthorized,
+        tls: /^wss:/i.test(payload.url) ? projectTlsMaterial(payload._projectId, payload.url) : {},
         ...(settings
           ? {
               handshakeTimeout: settings.handshakeTimeout,

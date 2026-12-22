@@ -745,8 +745,8 @@ const api = {
     execute: (options: unknown): Promise<unknown> => ipcRenderer.invoke('grpc:execute', options),
     serverStream: (options: unknown): Promise<unknown> =>
       ipcRenderer.invoke('grpc:serverStream', options),
-    reflect: (address: string, useTls?: boolean): Promise<unknown> =>
-      ipcRenderer.invoke('grpc:reflect', { address, useTls }),
+    reflect: (address: string, useTls?: boolean, projectId?: string): Promise<unknown> =>
+      ipcRenderer.invoke('grpc:reflect', { address, useTls, _projectId: projectId }),
     clientStream: (options: unknown): Promise<unknown> =>
       ipcRenderer.invoke('grpc:clientStream', options),
     bidiStream: (options: unknown): Promise<unknown> =>

@@ -12,6 +12,7 @@ import {
   type ConnectionErrorInfo,
 } from '../lib/error-classifier'
 import { openFetchTunnel, type FetchTunnel, type ResolvedProxy } from '../lib/proxy-tunnel'
+import { createTlsFetch, type TlsFor } from '../lib/tls-fetch'
 
 // ─── Types ───────────────────────────────────────────────────
 
@@ -41,6 +42,8 @@ export interface SseConnectOptions {
   pendingId?: string
   /** Resolved by the handler; absent or `null` = direct. */
   proxy?: ResolvedProxy | null
+  /** The project's certificates and TLS settings. */
+  tlsFor?: TlsFor
 }
 
 export interface SseConnectionInfo {
@@ -211,13 +214,18 @@ export function connect(options: SseConnectOptions, windowId: number): Promise<S
   return connectEventSource(options, windowId)
 }
 
+/** The `fetch` of a connection without a proxy. */
+function directFetchOf(options: SseConnectOptions): typeof fetch {
+  return options.tlsFor ? (createTlsFetch(options.tlsFor) as typeof fetch) : fetch
+}
+
 function connectEventSource(
   options: SseConnectOptions,
   windowId: number,
 ): Promise<SseConnectionInfo> {
   return new Promise((resolve, reject) => {
     const connectionId = randomUUID()
-    const tunnel = options.proxy ? openFetchTunnel(options.proxy) : null
+    const tunnel = options.proxy ? openFetchTunnel(options.proxy, options.tlsFor) : null
     const ctx = { protocol: 'sse' as const, url: options.url }
 
     // `eventsource@3` no longer accepts a `headers` field on the init dict.
@@ -229,6 +237,7 @@ function connectEventSource(
     if (options.lastEventId) customHeaders['Last-Event-ID'] = options.lastEventId
     applyDefaultUserAgent(customHeaders)
 
+    const directFetch = directFetchOf(options)
     const wrappedFetch = (url: string | URL, init: EventSourceFetchInit): Promise<Response> => {
       // Build from the library's own init headers first (`Accept`, plus the
       // `Last-Event-ID` it re-derives from the last received event on every
@@ -251,7 +260,7 @@ function connectEventSource(
           // previously this surfaced as a connect failure with zero events.
         }
       }
-      return (tunnel?.fetch ?? fetch)(url, { ...init, headers } as RequestInit)
+      return (tunnel?.fetch ?? directFetch)(url, { ...init, headers } as RequestInit)
     }
 
     let eventSource: EventSource
@@ -468,7 +477,7 @@ function connectStreaming(
   return new Promise((resolve, reject) => {
     const connectionId = randomUUID()
     const controller = new AbortController()
-    const tunnel = options.proxy ? openFetchTunnel(options.proxy) : null
+    const tunnel = options.proxy ? openFetchTunnel(options.proxy, options.tlsFor) : null
     const ctx = { protocol: 'sse' as const, url: options.url }
 
     const headers: Record<string, string> = { ...(options.headers ?? {}) }
@@ -504,7 +513,7 @@ function connectStreaming(
       signal: controller.signal,
     }
 
-    ;(tunnel?.fetch ?? fetch)(options.url, fetchInit)
+    ;(tunnel?.fetch ?? directFetchOf(options))(options.url, fetchInit)
       .then(async (response) => {
         if (!response.ok) {
           // Surface as an HTTP-status error using the same enrichment as the
