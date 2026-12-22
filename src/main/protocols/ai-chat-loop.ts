@@ -86,6 +86,8 @@ export interface AiLoopDeps {
     connect: McpConnectParams,
     signal: AbortSignal,
     timeoutMs?: number,
+    /** Whose certificates and TLS settings apply (issue #374). */
+    projectId?: string,
   ) => Promise<McpDetachedSession>
   callTool: (
     connectionId: string,
@@ -285,7 +287,12 @@ export async function runAiTurn(
         }
       }
       try {
-        const session = await deps.openSession(spec.connect, signal, spec.timeoutMs)
+        const session = await deps.openSession(
+          spec.connect,
+          signal,
+          spec.timeoutMs,
+          req.tools?.projectId,
+        )
         const off = new Set(spec.disabledTools)
         open.push({ spec, session, tools: session.tools.filter((t) => !off.has(t.name)) })
       } catch (err) {

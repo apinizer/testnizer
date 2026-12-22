@@ -1632,7 +1632,8 @@ interface McpConnectOptions {
    */
   protocol?: 'auto' | 'legacy' | (string & {})
   /**
-   * Project of the connecting tab. A stdio server connected with it becomes
+   * Project of the connecting tab: its certificates and TLS settings apply to
+   * http / sse (issue #374). A stdio server connected with it becomes
    * trusted for unattended runs of that project on this computer (local
    * settings only — never the project file).
    */
@@ -1842,6 +1843,8 @@ interface McpOAuthStartOptions {
    * host still requires HTTPS. Off unless `true`.
    */
   allowHttpAuthServer?: boolean
+  /** Project of the tab: its certificates and TLS settings apply (issue #374). */
+  projectId?: string
 }
 
 type McpOAuthStepId =
@@ -1948,6 +1951,8 @@ interface McpSecurityScanRequest {
   auth?: McpConnectAuth
   /** OAuth 2.1 token session (issue #141); the token never reaches the renderer. */
   oauthSessionId?: string
+  /** Project of the tab: its certificates and TLS settings apply (issue #374). */
+  projectId?: string
   options: McpSecurityScanOptions
 }
 

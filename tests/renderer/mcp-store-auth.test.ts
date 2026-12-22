@@ -385,8 +385,8 @@ describe('applyMcpAuth — the config export (parity with main)', () => {
   })
 })
 
-describe('stdio Connect names the project for run trust (review item 2)', () => {
-  it('a stdio Connect sends the active project id; an http Connect does not', async () => {
+describe('Connect names the project (run trust, review item 2; TLS settings, issue #374)', () => {
+  it('a stdio and an http Connect both send the active project id', async () => {
     const { useWorkspaceStore } = await import('../../src/renderer/stores/workspace.store')
     useWorkspaceStore.setState({ activeWorkspaceId: 'ws-1', activeProjectId: 'p-trust' } as never)
     const mcp = installApi()
@@ -396,6 +396,6 @@ describe('stdio Connect names the project for run trust (review item 2)', () => 
     await useMcpStore.getState().disconnect()
     useMcpStore.setState({ transport: 'http', url: 'http://srv.test/mcp' })
     await useMcpStore.getState().connect()
-    expect(lastConnect(mcp).projectId).toBeUndefined()
+    expect(lastConnect(mcp)).toMatchObject({ transport: 'http', projectId: 'p-trust' })
   })
 })

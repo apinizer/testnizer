@@ -1413,6 +1413,11 @@ export async function mcpConnect(options: {
   /** Protocol era negotiation (issue #152). Default `'auto'`. */
   protocol?: McpProtocolOption
   /**
+   * The `fetch` every http / sse request goes through — the project's TLS
+   * settings (`ipc/project-fetch.ts`, issue #374). Default: the global one.
+   */
+  fetch?: FetchLike
+  /**
    * No user / tab behind this connection (`mcpCallOnce`, issue #161): events
    * are not emitted and elicitations are cancelled at once. Default false.
    */
@@ -1479,10 +1484,10 @@ export async function mcpConnect(options: {
     // `authProvider` — with an authProvider a 401 re-runs the SDK's whole
     // `auth()` orchestrator (browser redirect mid-connect). The OAuth fetch
     // sets its token AFTER the SDK built the headers, so the token wins.
-    const oauthFetch = options.oauthSessionId
-      ? createMcpOAuthFetch(options.oauthSessionId)
-      : undefined
-    const base: FetchLike = oauthFetch ?? ((url, init) => fetch(url, init))
+    const plain: FetchLike = options.fetch ?? ((url, init) => fetch(url, init))
+    const base = options.oauthSessionId
+      ? createMcpOAuthFetch(options.oauthSessionId, plain, plain)
+      : plain
     // The user's spelling of each header name, for the drop report (issue #169).
     const spelled = new Map(Object.keys(effective.headers).map((k) => [k.toLowerCase(), k]))
     const onCredentialsDropped = (drop: McpRedirectCredentialDrop): void =>

@@ -77,7 +77,7 @@ export class McpScanHttp extends ScanHttp<McpSendOptions> {
     super({
       ...opts,
       ...(oauthSessionId
-        ? { authFetch: (recorder) => createMcpOAuthFetch(oauthSessionId, recorder) }
+        ? { authFetch: (recorder) => createMcpOAuthFetch(oauthSessionId, recorder, opts.fetchFn) }
         : {}),
       streamMessage: (msg, o) =>
         isResponseFor(msg, o.wantId) || (Array.isArray(msg) && o.wantId === undefined),

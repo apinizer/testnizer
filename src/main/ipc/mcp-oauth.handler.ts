@@ -9,6 +9,7 @@ import {
   type McpOAuthStep,
 } from '../protocols/mcp-oauth.engine'
 import { logEvent } from '../lib/console-logger'
+import { projectFetchFor } from './project-fetch'
 
 /**
  * MCP OAuth 2.1 debugger IPC (issue #141).
@@ -111,7 +112,10 @@ export function registerMcpOAuthHandlers(): void {
     try {
       const options = sanitizeOptions(raw)
       const started = Date.now()
+      // The tab's project: its certificates and TLS settings apply (issue #374).
+      const projectId = str((raw as Record<string, unknown>).projectId)
       const { oauthSessionId, finished } = mcpOAuthStart(options, {
+        fetch: await projectFetchFor(projectId),
         openUrl: openInBrowser,
         onStep: (id: string, step: McpOAuthStep) =>
           broadcast('mcp:oauth:step', { oauthSessionId: id, step }),

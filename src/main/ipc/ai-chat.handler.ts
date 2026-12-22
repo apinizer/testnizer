@@ -26,6 +26,7 @@ import { AI_MAX_TOKENS_CAP } from '../../shared/ai-limits'
 import { MCP_DEFAULT_TIMEOUT_MS } from '../../shared/request-settings'
 import type { AiApprovalDecision, AiChatStreamEvent } from '../../shared/ai-chat-types'
 import { registerAiConversationHandlers } from './ai-conversation.handler'
+import { projectFetchFor } from './project-fetch'
 import { isFullMainFrameNavigation, onSenderGone, type SenderLike } from '../lib/sender-lifecycle'
 import {
   aiScrubberFor,
@@ -219,9 +220,12 @@ async function defaultDeps(): Promise<AiLoopDeps> {
     streamRound: streamChatRound,
     // Connect + tools/list get at least the shared default — Run's rule
     // (`mcpCallOnce`): a short CALL timeout must not fail a slow stdio spawn.
-    openSession: (connect, signal, timeoutMs) =>
+    openSession: async (connect, signal, timeoutMs, projectId) =>
       mcp.mcpOpenDetachedSession({
-        connect,
+        connect:
+          connect.transport === 'stdio'
+            ? connect
+            : { ...connect, fetch: await projectFetchFor(projectId) },
         signal,
         timeoutMs: connectTimeoutOf(timeoutMs),
       }),
@@ -234,10 +238,11 @@ async function defaultDeps(): Promise<AiLoopDeps> {
 /** One detached connect → tools/list → disconnect. */
 async function listToolsOf(
   spec: AiToolServerSpec,
+  projectId?: string,
 ): Promise<Array<{ name: string; description?: string }>> {
   const deps = await loopDeps(true)
   const controller = new AbortController()
-  const session = await deps.openSession(spec.connect, controller.signal, spec.timeoutMs)
+  const session = await deps.openSession(spec.connect, controller.signal, spec.timeoutMs, projectId)
   await deps.closeSession(session.connectionId).catch(() => {})
   return session.tools.map((t) => ({
     name: t.name,
@@ -553,7 +558,7 @@ export function registerAiChatHandlers(): void {
             }
           }
         }
-        return { success: true, data: { tools: await listToolsOf(spec) } }
+        return { success: true, data: { tools: await listToolsOf(spec, parsed?.projectId) } }
       } catch (e) {
         return { success: false, error: (e as Error).message }
       }

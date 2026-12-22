@@ -213,6 +213,11 @@ export interface McpOAuthHooks {
   callbackTimeoutMs?: number
   /** Per-HTTP-request timeout (default 15 s). */
   httpTimeoutMs?: number
+  /**
+   * The `fetch` of every request of the flow — the project's TLS settings
+   * (`ipc/project-fetch.ts`, issue #374). Default: the global one.
+   */
+  fetch?: FetchLike
 }
 
 // ─── Constants ──────────────────────────────────────────────
@@ -284,6 +289,7 @@ interface Flow {
   /** Values scrubbed from every emitted record (tokens, secret, verifier, code). */
   secrets: Set<string>
   httpTimeoutMs: number
+  fetch: FetchLike
   /** Answers the pending authorization-server confirmation (issue #295). */
   answerConfirmation?: (accept: boolean) => void
 }
@@ -482,7 +488,7 @@ function recordingFetch(flow: Flow): FetchLike {
       AbortSignal.timeout(flow.httpTimeoutMs),
     ])
     try {
-      const res = await fetch(url, { ...init, signal })
+      const res = await flow.fetch(url, { ...init, signal })
       recordExchange(step, {
         request,
         response: {
@@ -500,10 +506,13 @@ function recordingFetch(flow: Flow): FetchLike {
   }
 }
 
-/** `fetch` with a hard timeout — used outside a flow (token refresh, probe clean-up). */
-function timeoutFetch(timeoutMs: number): FetchLike {
+/** The global `fetch`, looked up per call. */
+const globalFetch: FetchLike = (url, init) => fetch(url, init)
+
+/** `base` with a hard timeout — for requests no step records (token refresh, probe clean-up). */
+function timeoutFetch(base: FetchLike, timeoutMs: number): FetchLike {
   return (url, init) =>
-    fetch(url, { ...init, signal: anySignal([init?.signal, AbortSignal.timeout(timeoutMs)]) })
+    base(url, { ...init, signal: anySignal([init?.signal, AbortSignal.timeout(timeoutMs)]) })
 }
 
 // ─── Step bookkeeping ───────────────────────────────────────
@@ -975,7 +984,7 @@ async function probe(
     // A stateful server opened a session for our probe — close it again.
     const sessionId = res.headers.get('mcp-session-id')
     if (sessionId) {
-      void timeoutFetch(flow.httpTimeoutMs)(serverUrl, {
+      void timeoutFetch(flow.fetch, flow.httpTimeoutMs)(serverUrl, {
         method: 'DELETE',
         headers: { 'mcp-session-id': sessionId },
       })
@@ -1463,6 +1472,7 @@ export function mcpOAuthStart(
     hooks,
     secrets: new Set(),
     httpTimeoutMs: hooks.httpTimeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS,
+    fetch: hooks.fetch ?? globalFetch,
   }
   flows.set(id, flow)
 
@@ -1538,12 +1548,16 @@ function isDefinitiveRefreshFailure(err: unknown, status: number | undefined): b
   return typeof code === 'string' && DEFINITIVE_REFRESH_ERRORS.has(code)
 }
 
-async function refreshSession(session: TokenSession, timeoutMs: number): Promise<boolean> {
+async function refreshSession(
+  session: TokenSession,
+  timeoutMs: number,
+  netFetch: FetchLike,
+): Promise<boolean> {
   if (!session.refreshToken || session.refreshFailed) return false
   if (!session.refreshing) {
     const refreshToken = session.refreshToken
     let tokenStatus: number | undefined
-    const base = timeoutFetch(timeoutMs)
+    const base = timeoutFetch(netFetch, timeoutMs)
     const fetchFn: FetchLike = async (url, init) => {
       const res = await base(url, init)
       tokenStatus = res.status
@@ -1622,7 +1636,9 @@ function isTokenAudience(session: TokenSession, url: string | URL): boolean {
  */
 export function createMcpOAuthFetch(
   oauthSessionId: string,
-  baseFetch: FetchLike = (url, init) => fetch(url, init),
+  baseFetch: FetchLike = globalFetch,
+  /** Sends the token refresh — not through `baseFetch`, which may record its exchanges. */
+  refreshFetch: FetchLike = globalFetch,
 ): FetchLike {
   return async (url, init) => {
     const session = tokenSessions.get(oauthSessionId)
@@ -1634,7 +1650,7 @@ export function createMcpOAuthFetch(
     }
     const res = await send(session.accessToken)
     if (res.status !== 401 || !session.refreshToken || session.refreshFailed) return res
-    const refreshed = await refreshSession(session, DEFAULT_HTTP_TIMEOUT_MS)
+    const refreshed = await refreshSession(session, DEFAULT_HTTP_TIMEOUT_MS, refreshFetch)
     const current = tokenSessions.get(oauthSessionId)
     if (!refreshed || !current) return res
     await res.body?.cancel().catch(() => {})
