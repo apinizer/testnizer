@@ -17,6 +17,7 @@ import {
   type McpEngineEvent,
   type McpTransport,
 } from '../protocols/mcp.engine'
+import { projectFetchFor } from './project-fetch'
 // Pure module, not the engine: the handler tests mock `mcp.engine` wholesale.
 import { parseMcpAuth } from '../protocols/mcp-auth'
 import { logRequestResponse, logEvent } from '../lib/console-logger'
@@ -533,9 +534,10 @@ export function registerMcpHandlers(): void {
         /** Protocol era negotiation: `auto` (default) / `legacy` / a pinned revision (issue #152). */
         protocol?: unknown
         /**
-         * Project of the tab that connects. A stdio server connected here (the
-         * user's explicit Connect) becomes trusted for runs of that project on
-         * this computer (`lib/mcp-stdio-trust.ts`).
+         * Project of the tab that connects: its certificates and TLS settings
+         * apply (issue #374). A stdio server connected here (the user's explicit
+         * Connect) becomes trusted for runs of that project on this computer
+         * (`lib/mcp-stdio-trust.ts`).
          */
         projectId?: unknown
         _pendingId?: string
@@ -548,6 +550,7 @@ export function registerMcpHandlers(): void {
       const target = historyTarget(options)
       const auth = options.transport === 'stdio' ? undefined : parseMcpAuth(options.auth)
       const protocol = parseProtocolOption(options.protocol)
+      const projectId = typeof options.projectId === 'string' ? options.projectId : undefined
       try {
         const data = await mcpConnect({
           transport: options.transport,
@@ -562,11 +565,12 @@ export function registerMcpHandlers(): void {
             ? { oauthSessionId: options.oauthSessionId }
             : {}),
           ...(protocol ? { protocol } : {}),
+          ...(options.transport === 'stdio' ? {} : { fetch: await projectFetchFor(projectId) }),
         })
         if (options.transport === 'stdio') {
           // The user ran this command line from its tab — runs may now too.
           await trustStdioServer({
-            projectId: typeof options.projectId === 'string' ? options.projectId : undefined,
+            projectId,
             command: options.command,
             args: options.args,
             url: options.url,

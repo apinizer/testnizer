@@ -101,6 +101,7 @@ import type {
 } from '../../shared/runner-types'
 import type { StoredProjectSettings } from '../lib/project-settings'
 import { mcpCallOnce, type McpOneShotCall, type McpTransport } from '../protocols/mcp.engine'
+import { createProjectFetch, type ProjectFetch } from './project-fetch'
 import { isStdioServerTrusted, MCP_STDIO_UNTRUSTED_MESSAGE } from '../lib/mcp-stdio-trust'
 import {
   isProjectScriptsBlocked,
@@ -1492,6 +1493,8 @@ interface RunContext {
   inheritedTimeouts: InheritedTimeouts
   /** SSL / redirects / TLS / proxy below a request's own — Send's chain (issue #287). */
   inheritedNetwork: InheritedNetwork
+  /** MCP steps' `fetch`: the project's certificates and TLS settings, as Send uses (issue #374). */
+  mcpFetch: ProjectFetch
   projectAuth: AuthConfigLike | null
   iterationData: Record<string, unknown>[]
   iterations: number
@@ -2766,7 +2769,7 @@ async function runMcpStep(
     const controller = new AbortController()
     ctx.runState.cancelInFlight = () => controller.abort()
     const outcome = await mcpCallOnce({
-      connect,
+      connect: connect.transport === 'stdio' ? connect : { ...connect, fetch: ctx.mcpFetch },
       call,
       signal: controller.signal,
       timeoutMs: mcpTimeoutMs,
@@ -3347,6 +3350,15 @@ async function executeCollection(rawOptions: RunnerExecuteOptions): Promise<Runn
     projectSettings,
     inheritedTimeouts,
     inheritedNetwork,
+    mcpFetch: createProjectFetch({
+      projectId: options.projectId,
+      sslVerification: resolveSslVerification(
+        null,
+        inheritedNetwork.sslVerification?.project,
+        inheritedNetwork.sslVerification?.app,
+      ),
+      tls: inheritedNetwork.tls,
+    }),
     projectAuth,
     iterationData,
     iterations,

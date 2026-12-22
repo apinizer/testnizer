@@ -327,11 +327,11 @@ describe('buildConnectOptions — F-2 CA merge (deterministic, offline)', () => 
     expect(roots.length).toBeGreaterThan(0) // sanity: system roots exist
     const o = buildConnectOptions({ host: 'h', caCerts: [extra] }, 'h', 443, 'h')
     expect(Array.isArray(o.ca)).toBe(true)
-    const ca = o.ca as Array<string | Buffer>
+    const ca = o.ca as Buffer[]
     // length === all system roots + the one extra anchor → proves MERGE, not replace
     expect(ca.length).toBe(roots.length + 1)
     // every system root is still present, and the extra anchor is appended last
-    expect(ca.slice(0, roots.length)).toEqual([...roots])
+    expect(ca.slice(0, roots.length).map(String)).toEqual([...roots])
     expect(ca[ca.length - 1]).toBe(extra)
   })
 

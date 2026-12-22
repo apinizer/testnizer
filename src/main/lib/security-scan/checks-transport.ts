@@ -132,7 +132,7 @@ export function transportChecks<C extends string, Ctx extends TransportCheckCont
       })
       if (!r.ok) {
         return skipped(
-          `TLS handshake did not complete: ${r.error}. The scan presents no client certificate — a server that requires mTLS cannot be inspected here.`,
+          `TLS handshake did not complete: ${r.error}. A server that requires mTLS can be inspected only with a client certificate for its host in Project settings → Certificates.`,
         )
       }
       const leaf = r.chain[0]

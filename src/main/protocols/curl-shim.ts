@@ -44,6 +44,7 @@ import {
   formatConnectionError,
   type ConnectionErrorInfo,
 } from '../lib/error-classifier'
+import { withDefaultRoots } from '../lib/default-roots'
 
 /**
  * Locate the curl binary to spawn. Packaged installs ship a per-platform
@@ -940,7 +941,8 @@ export async function executeViaCurl(options: HttpRequestOptions): Promise<CurlA
     let caCertPath: string | undefined
     if (options.certificates?.caCerts?.length) {
       caCertPath = join(tempDir, 'ca.pem')
-      await writeFile(caCertPath, Buffer.concat(options.certificates.caCerts), { mode: CERT_MODE })
+      const bundle = withDefaultRoots(options.certificates.caCerts)
+      await writeFile(caCertPath, bundle.join('\n'), { mode: CERT_MODE })
     }
     const cc = options.certificates?.clientCert
     let clientCertPath: string | undefined

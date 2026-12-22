@@ -13,6 +13,7 @@ import FormData from 'form-data'
 import { createReadStream, readFileSync, statSync } from 'fs'
 import { basename } from 'path'
 import { applyDefaultUserAgent } from '../lib/user-agent'
+import { withDefaultRoots } from '../lib/default-roots'
 // Default Content-Type per body type + its precedence check come from the same
 // module that renders the Headers tab's auto-generated section (issue #204), so
 // the preview cannot drift from what is sent.
@@ -1392,7 +1393,7 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<A
     const rejectUnauthorized = options.sslVerification !== false
     const httpsAgentOpts: https.AgentOptions = { rejectUnauthorized }
     if (options.certificates?.caCerts?.length) {
-      httpsAgentOpts.ca = options.certificates.caCerts
+      httpsAgentOpts.ca = withDefaultRoots(options.certificates.caCerts)
     }
     const clientCert = options.certificates?.clientCert
     if (clientCert) {

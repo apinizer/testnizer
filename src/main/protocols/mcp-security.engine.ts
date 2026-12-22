@@ -139,7 +139,7 @@ export interface McpSecurityScanInput {
   signal?: AbortSignal
   /** Report id (the IPC handler's scanId); random when absent. */
   scanId?: string
-  /** Test seams. */
+  /** The IPC handler sets `fetch` and `inspectTls`: the project's certificates and TLS settings. */
   deps?: {
     fetch?: FetchLike
     inspectTls?: (opts: TlsInspectOptions) => Promise<TlsInspectResult>

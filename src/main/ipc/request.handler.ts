@@ -12,6 +12,7 @@ import { URL } from 'url'
 import { readFileSync } from 'fs'
 import { resolve, extname } from 'path'
 import { realpathSync, statSync } from 'fs'
+import { withDefaultRoots } from '../lib/default-roots'
 import { decryptSecret } from '../lib/secure-storage'
 import { logRequestResponse } from '../lib/console-logger'
 import { resolveTlsPayload, type TlsPayload } from '../lib/tls-presets'
@@ -234,7 +235,8 @@ export function loadCertificatesFor(projectId: string | undefined, url: string):
 
 /**
  * The project's certificates as Node TLS options (`https.Agent`, `ws`, MQTT.js).
- * The client chain stays out of `ca`: that option replaces the trust store.
+ * `ca` holds the default roots too (`withDefaultRoots`); the client chain stays
+ * out of it, or the client's own CA would become a trusted server CA.
  */
 export function certificateTlsMaterial(certificates: NonNullable<CertLoadResult['certificates']>): {
   ca?: Buffer[]
@@ -245,7 +247,7 @@ export function certificateTlsMaterial(certificates: NonNullable<CertLoadResult[
 } {
   const c = certificates.clientCert
   return {
-    ...(certificates.caCerts?.length ? { ca: certificates.caCerts } : {}),
+    ...(certificates.caCerts?.length ? { ca: withDefaultRoots(certificates.caCerts) } : {}),
     ...(c?.pfx ? { pfx: c.pfx } : {}),
     ...(c?.cert ? { cert: c.cert } : {}),
     ...(c?.key ? { key: c.key } : {}),

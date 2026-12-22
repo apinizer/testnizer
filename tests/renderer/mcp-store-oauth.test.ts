@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMcpStore } from '../../src/renderer/stores/mcp.store'
 import { useEnvironmentStore } from '../../src/renderer/stores/environment.store'
 import { useTabsStore } from '../../src/renderer/stores/tabs.store'
+import { useWorkspaceStore } from '../../src/renderer/stores/workspace.store'
 import type { Environment } from '../../src/renderer/types'
 import type {
   McpConnectRequest,
@@ -107,6 +108,18 @@ beforeEach(() => {
 })
 
 describe('startOAuth', () => {
+  it('names the active project: its certificates and TLS settings apply (issue #374)', async () => {
+    const { mcp } = installApi()
+    useWorkspaceStore.setState({ activeProjectId: 'p-374' })
+    try {
+      useMcpStore.setState({ url: 'https://srv.test/mcp', transport: 'http' })
+      await useMcpStore.getState().startOAuth()
+      expect(mcp.oauthStart.mock.calls[0][0]).toMatchObject({ projectId: 'p-374' })
+    } finally {
+      useWorkspaceStore.setState({ activeProjectId: null })
+    }
+  })
+
   it('sends the resolved url, headers and client fields; steps / done land on the owner tab', async () => {
     const { mcp, handlers } = installApi()
     setActiveEnv({ host: 'srv.test', cid: 'my-client' })

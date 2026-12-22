@@ -1501,6 +1501,8 @@ export const useMcpStore = create<McpStore>((set, get) => ({
     const scope = resolveVariables(st.oauthScope.trim(), vars)
     if (scope) request.scope = scope
     if (allowsHttpAuthServer(st.auth)) request.allowHttpAuthServer = true
+    const { projectId } = callContext()
+    if (projectId) request.projectId = projectId
     set({
       oauthRunning: true,
       oauthFlowId: null,
@@ -1632,6 +1634,8 @@ export const useMcpStore = create<McpStore>((set, get) => ({
     if (scanAuth) request.auth = scanAuth
     const scanSession = oauthSessionFor(st)
     if (scanSession) request.oauthSessionId = scanSession
+    const { projectId } = callContext()
+    if (projectId) request.projectId = projectId
     set({ ...securityIdle(), securityRunning: true })
     let res: Awaited<ReturnType<McpBridge['securityScan']>>
     try {
@@ -1706,12 +1710,11 @@ export const useMcpStore = create<McpStore>((set, get) => ({
       activeVars(),
     )
     const request: McpConnectRequest = { ...params, _pendingId: pendingConnectId }
-    // An explicit Connect of a stdio server trusts it for this project's
-    // unattended runs on this computer (main, local settings only).
-    if (transport === 'stdio') {
-      const projectId = callContext().projectId
-      if (projectId) request.projectId = projectId
-    }
+    // Main applies the project's certificates and TLS settings (issue #374). An
+    // explicit Connect of a stdio server also trusts it for this project's
+    // unattended runs on this computer (local settings only).
+    const { projectId } = callContext()
+    if (projectId) request.projectId = projectId
     // OAuth 2.1 (issue #141): main injects the session's token; we only name it.
     if (transport !== 'stdio') {
       const session = oauthSessionFor({ auth, oauthSessionId })
