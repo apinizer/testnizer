@@ -1355,7 +1355,12 @@ interface GrpcApi {
   loadProtoFromUrl(url: string): Promise<IpcResult<GrpcServiceDescription>>
   execute(options: GrpcExecutePayload): Promise<IpcResult<GrpcResponse>>
   serverStream(options: GrpcExecutePayload): Promise<IpcResult<{ streamId: string }>>
-  reflect(address: string, useTls?: boolean): Promise<IpcResult<GrpcServiceDescription>>
+  /** `projectId`: whose certificates a TLS server gets. */
+  reflect(
+    address: string,
+    useTls?: boolean,
+    projectId?: string,
+  ): Promise<IpcResult<GrpcServiceDescription>>
   clientStream(options: GrpcClientStreamPayload): Promise<IpcResult<GrpcResponse>>
   bidiStream(options: GrpcBidiStreamPayload): Promise<IpcResult<{ streamId: string }>>
   sendStreamMessage(streamId: string, message: string): Promise<IpcResult<boolean>>

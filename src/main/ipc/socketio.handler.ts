@@ -17,6 +17,7 @@ import { logRequestResponse, logEvent } from '../lib/console-logger'
 import { connectFailure } from '../lib/error-classifier'
 import { resolveConnectionProxy, type ResolvedProxy } from '../lib/proxy-tunnel'
 import { proxySecretValues } from '../lib/sensitive-scrub'
+import { projectTlsMaterial } from './request.handler'
 import type { ProxySetting } from '../../shared/request-settings'
 import * as historyRepo from '../db/history.repo'
 import type { HistoryConfigured } from '../../shared/history-snapshot'
@@ -151,6 +152,9 @@ export function registerSocketIOHandlers(): void {
         const data = await socketIOConnect({
           proxy,
           url: options.url,
+          tls: /^(https|wss):/i.test(options.url)
+            ? projectTlsMaterial(options._projectId, options.url)
+            : {},
           namespace: options.namespace,
           auth: options.auth,
           extraHeaders: options.extraHeaders,

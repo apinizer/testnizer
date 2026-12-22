@@ -1,22 +1,13 @@
 /**
- * The `fetch` of MCP connections (issue #374) and of AI Chat's provider calls:
- * what Project settings → Certificates and the app Settings say about TLS,
- * applied to every https request: "SSL certificate verification" (project →
- * app → on), the project's CA and client certificates, and its TLS version /
- * cipher limits.
- *
- *  - Resolved per HOST, not per connection: a redirect hop or an OAuth
- *    authorization server elsewhere gets its own certificates, never the client
- *    certificate configured for the MCP server.
- *  - A host with nothing configured (and every http:// URL) goes through the
- *    global `fetch`, exactly as before.
- *
- * undici's own `fetch` with its own `Agent`: see `openFetchTunnel`
- * (`lib/proxy-tunnel.ts`) for why the global `fetch` cannot take the dispatcher.
+ * What Project settings → Certificates and the app Settings say about TLS, for
+ * the connections that do not go through HTTP Send: MCP (issue #374), AI Chat's
+ * provider calls and SSE. "SSL certificate verification" (project → app → on),
+ * the project's CA and client certificates, and its TLS version / cipher limits,
+ * resolved per host (`createTlsFetch`).
  */
 import type tls from 'node:tls'
-import type { Agent } from 'undici'
 import { loadAppNetworkDefaults, loadProjectSettings } from '../lib/project-settings'
+import { createTlsFetch, type TlsFetch, type TlsFor } from '../lib/tls-fetch'
 import { isLegacyTlsVersion, resolveTlsPayload, type TlsOptions } from '../lib/tls-presets'
 import { resolveSslVerification } from '../../shared/request-settings'
 import {
@@ -24,9 +15,9 @@ import {
   type TlsInspectOptions,
   type TlsInspectResult,
 } from '../protocols/tls-inspect.engine'
-import { certificateTlsMaterial, loadCertificatesFor } from './request.handler'
+import { loadCertificatesFor, projectTlsMaterial } from './request.handler'
 
-export type ProjectFetch = (url: string | URL, init?: RequestInit) => Promise<Response>
+export type ProjectFetch = TlsFetch
 
 export interface ProjectFetchOptions {
   projectId?: string
@@ -36,22 +27,11 @@ export interface ProjectFetchOptions {
   tls?: TlsOptions
 }
 
-/** Loaded only when a host needs it. */
-function loadUndici(): typeof import('undici') {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require('undici') as typeof import('undici')
-}
-
-/** TLS options that differ from the defaults for `url`'s host; `null` = none. */
 function connectOptionsFor(url: URL, options: ProjectFetchOptions): tls.ConnectionOptions | null {
-  const { certificates, error } = loadCertificatesFor(options.projectId, url.href)
-  // A configured client certificate that cannot be read stops the request, as in HTTP Send.
-  if (error) throw new Error(error)
-  const material = certificates ? certificateTlsMaterial(certificates) : {}
   // TLS 1.0 / 1.1 cannot be negotiated here (HTTP Send routes them through curl).
   const { minVersion, maxVersion, ciphers } = options.tls ?? {}
   const connect: tls.ConnectionOptions = {
-    ...material,
+    ...projectTlsMaterial(options.projectId, url.href),
     ...(minVersion && !isLegacyTlsVersion(minVersion) ? { minVersion } : {}),
     ...(maxVersion && !isLegacyTlsVersion(maxVersion) ? { maxVersion } : {}),
     ...(ciphers ? { ciphers } : {}),
@@ -60,35 +40,28 @@ function connectOptionsFor(url: URL, options: ProjectFetchOptions): tls.Connecti
   return Object.keys(connect).length > 0 ? connect : null
 }
 
-/** A `fetch` with these settings. Certificates are read once per host. */
+/** A `fetch` with these settings. */
 export function createProjectFetch(options: ProjectFetchOptions): ProjectFetch {
-  const agents = new Map<string, Agent | null>()
-  return async (input, init) => {
-    const url = new URL(String(input))
-    if (url.protocol !== 'https:') return fetch(input, init)
-    let agent = agents.get(url.hostname)
-    if (agent === undefined) {
-      const connect = connectOptionsFor(url, options)
-      agent = connect ? new (loadUndici().Agent)({ connect }) : null
-      agents.set(url.hostname, agent)
-    }
-    if (!agent) return fetch(input, init)
-    const res = await loadUndici().fetch(url, { ...init, dispatcher: agent } as never)
-    return res as unknown as Response
-  }
+  return createTlsFetch((url) => connectOptionsFor(url, options))
 }
 
-/** The `fetch` for a project's MCP connection, from its saved settings. */
-export async function projectFetchFor(projectId: string | undefined): Promise<ProjectFetch> {
+/** The TLS options of a project's connections, from its saved settings. */
+export async function projectTlsFor(projectId: string | undefined): Promise<TlsFor> {
   const [project, app] = await Promise.all([
     projectId ? loadProjectSettings(projectId) : undefined,
     loadAppNetworkDefaults(),
   ])
-  return createProjectFetch({
+  const options: ProjectFetchOptions = {
     projectId,
     sslVerification: resolveSslVerification(null, project?.sslVerification, app.sslVerification),
     tls: resolveTlsPayload(project?.tls),
-  })
+  }
+  return (url) => connectOptionsFor(url, options)
+}
+
+/** `createTlsFetch` with a project's saved settings. */
+export async function projectFetchFor(projectId: string | undefined): Promise<ProjectFetch> {
+  return createTlsFetch(await projectTlsFor(projectId))
 }
 
 /**

@@ -9,6 +9,7 @@ import {
 import { logEvent } from '../lib/console-logger'
 import { connectFailure } from '../lib/error-classifier'
 import { resolveConnectionProxy } from '../lib/proxy-tunnel'
+import { projectTlsFor } from './project-fetch'
 import { proxySecretValues } from '../lib/sensitive-scrub'
 import type { ProxySetting } from '../../shared/request-settings'
 import * as historyRepo from '../db/history.repo'
@@ -49,8 +50,13 @@ export function registerSseHandlers(): void {
 
       const proxy = resolveConnectionProxy(payload.proxy, payload.url)
       const secrets = proxySecretValues(proxy)
+      const tlsFor = await projectTlsFor(payload._projectId)
+      const target = URL.canParse(payload.url) ? new URL(payload.url) : null
+      // A client certificate that cannot be read is reported now, not by a retry.
+      if (target?.protocol === 'https:') tlsFor(target)
       const options: SseConnectOptions = {
         proxy,
+        tlsFor,
         url: payload.url,
         headers: payload.headers,
         lastEventId: payload.lastEventId,

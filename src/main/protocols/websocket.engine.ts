@@ -1,4 +1,5 @@
 import WebSocket from 'ws'
+import type { SecureContextOptions } from 'tls'
 import { randomUUID } from 'crypto'
 import { BrowserWindow } from 'electron'
 import {
@@ -18,6 +19,8 @@ export interface WsConnectOptions {
   headers?: Record<string, string>
   protocols?: string[]
   rejectUnauthorized?: boolean
+  /** The project's certificates for a wss:// host. */
+  tls?: SecureContextOptions
   /** Handshake timeout in ms (Settings tab, issue #282). Default 15 s. */
   handshakeTimeout?: number
   /** Largest incoming message in bytes; 0 = unlimited. Default: the `ws` library's 100 MiB. */
@@ -124,6 +127,7 @@ function newSocket(options: WsConnectOptions, tunnel: ProxyTunnel | null): WebSo
   const wsOptions: WebSocket.ClientOptions = {
     headers: options.headers ?? {},
     rejectUnauthorized: options.rejectUnauthorized !== false,
+    ...options.tls,
     // A second behind the connect timer below (whose message names the
     // setting); the only timer of a reconnection attempt.
     handshakeTimeout: (options.handshakeTimeout ?? WS_DEFAULT_HANDSHAKE_TIMEOUT_MS) + 1000,

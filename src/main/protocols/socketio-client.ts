@@ -1,4 +1,5 @@
 import type { Agent } from 'node:http'
+import type { SecureContextOptions } from 'node:tls'
 import { io, type Socket } from 'socket.io-client'
 import type { SioSettings } from '../../shared/realtime'
 
@@ -53,6 +54,8 @@ export interface SioClientOptions {
   auth?: Record<string, unknown>
   extraHeaders?: Record<string, string>
   settings: SioSettings
+  /** The project's certificates for an https:// / wss:// host, for every transport. */
+  tls?: SecureContextOptions
   /** Tunnels every transport, polling and WebSocket, on both clients. */
   agent?: Agent
 }
@@ -98,7 +101,7 @@ function transportsOf(s: SioSettings): Array<'websocket' | 'polling'> {
 }
 
 /** Options both clients read the same way. */
-function commonOptions(s: SioSettings): Record<string, unknown> {
+function commonOptions({ settings: s, tls }: SioClientOptions): Record<string, unknown> {
   const reconnect = s.retryCount > 0
   return {
     path: s.path,
@@ -113,6 +116,7 @@ function commonOptions(s: SioSettings): Record<string, unknown> {
     timeout: s.handshakeTimeout,
     transports: transportsOf(s),
     rejectUnauthorized: s.strictSSL,
+    ...tls,
   }
 }
 
@@ -125,7 +129,7 @@ export function createSioClient(opts: SioClientOptions): SioClient {
 function createV4Client(opts: SioClientOptions): SioClient {
   const target = sioTarget(opts.url, opts.namespace)
   const socket: Socket = io(target.url + (target.search ? `?${target.search}` : ''), {
-    ...commonOptions(opts.settings),
+    ...commonOptions(opts),
     auth: opts.auth,
     extraHeaders: opts.extraHeaders,
     // engine.io takes any `http.Agent` here; its type only admits string | boolean.
@@ -217,7 +221,7 @@ function createV2Client(opts: SioClientOptions): SioClient {
   const target = sioTarget(opts.url, opts.namespace)
   const headers = opts.extraHeaders ?? {}
   const socket = lookup(target.url, {
-    ...commonOptions(s),
+    ...commonOptions(opts),
     // One query object: a `?…` on the URL would REPLACE this option inside
     // engine.io-client 3 and drop the token.
     query: { ...target.query, ...authAsQuery(opts.auth) },
