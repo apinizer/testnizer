@@ -27,6 +27,12 @@ Chat'te `/skill-adı` ile çağır:
 | `/implement-soap` | SOAP/WSDL uçtan uca |
 | `/bootstrap` | Sıfırdan proje kurulumu |
 | `/package` | Native-safe dağıtım paketi üretimi |
+| `/add-tool` | Tools paneline yeni yardımcı araç |
+| `/apis-and-requests` | İstek editörü, sekmeler, Ctrl+S, Send, yanıt paneli |
+| `/environment-variables` | Environment ve `{{var}}` çözümü |
+| `/mock-servers` | HTTP mock server |
+| `/script-runtime` | `pm.*` script runtime'ı |
+| `/test-suites-and-runner` | Runner, test suite, scheduler |
 
 ## Geliştirme sırası (yeni feature)
 
